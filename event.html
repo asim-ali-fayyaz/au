@@ -1,0 +1,1887 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Air University — Event Management &amp; Approval System</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'] },
+      colors: {
+        navy: {
+          50:'#f4f7fb',100:'#e7edf5',200:'#cdd9e8',300:'#a7bcd4',400:'#7a98ba',
+          500:'#577ba1',600:'#416287',700:'#344f6e',800:'#243a52',900:'#17293c',950:'#101d2b'
+        }
+      },
+      boxShadow: {
+        card: '0 1px 2px rgba(16,29,43,.05), 0 1px 3px rgba(16,29,43,.06)',
+        pop: '0 10px 32px rgba(16,29,43,.16)'
+      }
+    }
+  }
+};
+</script>
+<style>
+  html { font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; }
+  body { background:#f5f6f8; color:#1e293b; -webkit-font-smoothing:antialiased; }
+  ::-webkit-scrollbar { width:10px; height:10px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb { background:#cbd5e1; border-radius:8px; border:2px solid #f5f6f8; }
+  ::-webkit-scrollbar-thumb:hover { background:#94a3b8; }
+  summary::-webkit-details-marker { display:none; }
+  .fade-in { animation: fadeIn .18s ease-out; }
+  @keyframes fadeIn { from { opacity:0; transform: translateY(4px) scale(.995); } to { opacity:1; transform:none; } }
+  .toast-in { animation: toastIn .22s cubic-bezier(.21,1.02,.73,1); }
+  @keyframes toastIn { from { opacity:0; transform: translateY(10px); } to { opacity:1; transform:none; } }
+  .tl-line { position:absolute; left:17px; top:36px; bottom:-14px; width:2px; background:#e2e8f0; }
+  .tl-item:last-child .tl-line { display:none; }
+  input, select, textarea { outline:none; }
+  input:focus, select:focus, textarea:focus { border-color:#416287 !important; box-shadow:0 0 0 3px rgba(65,98,135,.14); }
+  .btn { transition: background-color .12s, color .12s, border-color .12s, opacity .12s; }
+  .btn:disabled { opacity:.55; cursor:not-allowed; }
+  .row-hover:hover { background:#f8fafc; }
+  .nav-item { transition: background-color .12s, color .12s; }
+  .cal-tentative { background-image: repeating-linear-gradient(135deg, rgba(245,158,11,.13) 0 6px, transparent 6px 12px); }
+  @media print { aside, header { display:none !important; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal-root"></div>
+<div id="toast-root" class="fixed bottom-5 right-5 z-[80] flex flex-col gap-2 items-end"></div>
+<script>
+'use strict';
+/* =====================================================================
+   Air University — Institutional Event Management & Approval System
+   Single-file interactive demo.
+   Sections: 1 static data · 2 state & persistence · 3 workflow engine
+             4 permission engine · 5 seed data · (rendering & handlers
+             follow in later sections)
+   ===================================================================== */
+
+/* ---------------- 1. STATIC DATA ---------------- */
+
+const USERS = [
+  { id:'fac1',  name:'Dr. Ahmed Raza',      role:'faculty',   designation:'Assistant Professor, Computer Science', dept:'Computer Science', initials:'AR' },
+  { id:'fac2',  name:'Dr. Sana Malik',      role:'faculty',   designation:'Lecturer, Computer Science',            dept:'Computer Science', initials:'SM' },
+  { id:'hod1',  name:'Dr. Ashfaq Hussain Farooqi', role:'hod', designation:'Head of Department, Computer Science',  dept:'Computer Science', initials:'AF' },
+  { id:'dean1', name:'Dr. Mehdi Hassan',    role:'dean',      designation:'Dean, Faculty of Computing & AI',       dept:'University Administration', initials:'MH' },
+  { id:'dir1',  name:'Mr. Hassan Mahmood',  role:'director',  designation:'Director Academics',                    dept:'University Administration', initials:'HM' },
+  { id:'reg1',  name:'Mr. Khalid Mehmood',  role:'registrar', designation:'Registrar',                             dept:'University Administration', initials:'KM' },
+  { id:'vc1',   name:'Air Marshal (Retd.) Abdul Moeed Khan', role:'vc', designation:'Vice Chancellor',            dept:'University Administration', initials:'AK' }
+];
+
+const VENUES = [
+  { id:'v1', name:'LTC Hall 1',      location:'Lecture Theatre Complex, Block A', capacity:120 },
+  { id:'v2', name:'LTC Hall 2',      location:'Lecture Theatre Complex, Block A', capacity:100 },
+  { id:'v3', name:'Auditorium',      location:'Main Campus, Central Block',       capacity:450 },
+  { id:'v4', name:'Support Center',  location:'Admin Wing, Ground Floor',         capacity:60  },
+  { id:'v5', name:'Seminar Hall B',  location:'Faculty of Computing, 2nd Floor',  capacity:80  },
+  { id:'v6', name:'Open Air Theatre',location:'Main Lawn, East Campus',           capacity:300 }
+];
+
+const CATEGORIES = ['Seminar','Workshop','Conference','Training','Competition','Ceremony','Meeting','Other'];
+
+/* Configurable demo routes. Every route begins at the HOD; the HOD picks one
+   complete chain after approving the faculty proposal. */
+const ROUTE_TEMPLATES = [
+  { id:'A', roles:['hod','dean','director','vc'] },
+  { id:'B', roles:['hod','dean','registrar','vc'] },
+  { id:'C', roles:['hod','director','registrar','vc'] },
+  { id:'D', roles:['hod','dean','vc'] },
+  { id:'E', roles:['hod','director','vc'] },
+  { id:'F', roles:['hod','registrar','vc'] }
+];
+
+const ROLE_LABEL = { faculty:'Faculty', hod:'HOD', dean:'Dean', director:'Director', registrar:'Registrar', vc:'Vice Chancellor' };
+const ROLE_ICON  = { faculty:'graduation-cap', hod:'user-check', dean:'landmark', director:'briefcase', registrar:'book-open', vc:'shield' };
+
+const STATUS_META = {
+  PENDING_HOD: { label:'Pending HOD Approval',     cls:'bg-amber-50 text-amber-800 border-amber-200',     dot:'bg-amber-500' },
+  IN_PROGRESS: { label:'In Approval Chain',        cls:'bg-sky-50 text-sky-800 border-sky-200',           dot:'bg-sky-500' },
+  RETURNED:    { label:'Returned — Under Review',  cls:'bg-rose-50 text-rose-800 border-rose-200',        dot:'bg-rose-500' },
+  REVISION:    { label:'Revision Requested',       cls:'bg-orange-50 text-orange-800 border-orange-200',  dot:'bg-orange-500' },
+  APPROVED:    { label:'Approved',                 cls:'bg-emerald-50 text-emerald-800 border-emerald-200', dot:'bg-emerald-500' }
+};
+
+const SCOPES = {
+  chain:   'All workflow participants',
+  next:    'Next approver only',
+  prev:    'Previous approver only',
+  hod:     'HOD only',
+  faculty: 'Faculty member',
+  private: 'Private (only me)'
+};
+
+/* ---------------- 2. STATE & PERSISTENCE ---------------- */
+
+const LS_KEY = 'au_ems_demo_v2';
+let state = null;        // { events, notifications, currentUserId }
+let __clock = null;      // overridden while seeding to create realistic history
+
+const now  = () => (__clock !== null ? __clock : Date.now());
+const uid  = p => p + '_' + Math.random().toString(36).slice(2, 10);
+const U    = id => USERS.find(u => u.id === id);
+const userByRole = r => USERS.find(u => u.role === r);
+const venueOf = id => VENUES.find(v => v.id === id);
+const cur  = () => U(state.currentUserId);
+const getEvent = id => state.events.find(e => e.id === id);
+const tplOf = id => ROUTE_TEMPLATES.find(t => t.id === id);
+const routeChain = tpl => tpl.roles.map(r => ROLE_LABEL[r]).join(' → ');
+const hodId = e => userByRole('hod').id; // single-department demo
+
+function saveState() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+  catch (err) { console.warn('Could not persist state:', err); }
+}
+function loadState() {
+  try { const raw = localStorage.getItem(LS_KEY); return raw ? JSON.parse(raw) : null; }
+  catch (err) { return null; }
+}
+
+/* ---------------- 3. WORKFLOW ENGINE ----------------
+   The engine is the single source of truth for transitions. The UI only
+   calls these functions; every action re-validates assignment and stage,
+   which also blocks duplicate submissions from repeated clicks. */
+
+function addTimelineEntry(e, actor, action, label, remarkId) {
+  e.timeline.push({ id: uid('tl'), actorId: actor.id, action, label, ts: now(), remarkId: remarkId || null, statusAfter: e.status });
+  e.updatedAt = now();
+}
+
+function addRemark(e, actor, content, type, scope, sharedWith) {
+  const r = { id: uid('rm'), authorId: actor.id, designation: actor.designation, ts: now(),
+              content, type, scope: scope || 'chain', sharedWith: [...(sharedWith || [])] };
+  e.remarks.push(r);
+  return r;
+}
+
+function generateNotification(userId, text, eventId) {
+  state.notifications.push({ id: uid('nt'), userId, text, eventId, read: false, ts: now() });
+}
+
+function assertAssigned(e, actor, statuses, msg) {
+  if (!statuses.includes(e.status) || e.pendingWith !== actor.id) {
+    throw new Error(msg || 'This event is not currently assigned to you, so this action is not permitted.');
+  }
+}
+
+/* Faculty creates a proposal */
+function createEvent(data, fac) {
+  const e = {
+    id: uid('ev'), ...data,
+    facultyId: fac.id, department: fac.dept,
+    status: 'PENDING_HOD', pendingWith: null,
+    route: null, routeTemplateId: null, currentIndex: 0,
+    revision: 0, routeHistory: [],
+    remarks: [], timeline: [],
+    returnInfo: null, lastRejection: null,
+    createdAt: now(), updatedAt: now()
+  };
+  state.events.unshift(e);
+  addTimelineEntry(e, fac, 'created', 'Event proposal created');
+  return e;
+}
+
+/* Faculty submits it to the HOD */
+function submitEvent(e, fac) {
+  e.status = 'PENDING_HOD';
+  e.pendingWith = hodId(e);
+  addTimelineEntry(e, fac, 'submitted', 'Submitted to HOD for departmental review');
+  generateNotification(hodId(e), 'New event "' + e.title + '" submitted by ' + fac.name, e.id);
+}
+
+/* HOD approves, selects the route and forwards. Also used when a returned
+   event needs a different route (status RETURNED, pending with HOD). */
+function forwardEvent(e, actor, templateId, remarkText, scope) {
+  if (actor.role !== 'hod') throw new Error('Only the HOD can select the approval route.');
+  assertAssigned(e, actor, ['PENDING_HOD', 'RETURNED']);
+  const tpl = tplOf(templateId);
+  if (!tpl) throw new Error('Please select an approval route before forwarding.');
+  const route = tpl.roles.map(r => userByRole(r).id);
+  const fromHodReview = e.status === 'PENDING_HOD';
+  const changed = !!e.route && e.routeTemplateId !== templateId;
+
+  if (changed) {
+    e.routeHistory.push({ templateId: e.routeTemplateId, route: e.route, archivedAt: now() });
+    addTimelineEntry(e, actor, 'route_changed', 'Approval route changed to: ' + routeChain(tpl) + ' (previous route preserved in history)');
+  }
+  if (fromHodReview) {
+    addTimelineEntry(e, actor, 'approved', 'Approved by HOD (' + actor.name + ')');
+  }
+  if (!e.route) {
+    addTimelineEntry(e, actor, 'route_selected', 'Approval route selected: ' + routeChain(tpl));
+  } else if (!changed && fromHodReview && e.revision > 0) {
+    addTimelineEntry(e, actor, 'route_selected', 'Existing approval route retained: ' + routeChain(tpl));
+  }
+
+  e.route = route;
+  e.routeTemplateId = templateId;
+  const next = U(route[1]);
+  let remarkId = null;
+  if (remarkText && remarkText.trim()) {
+    remarkId = addRemark(e, actor, remarkText.trim(), 'Forwarding', scope || 'next', [next.id]).id;
+  }
+  e.currentIndex = 1;
+  e.pendingWith = next.id;
+  e.status = 'IN_PROGRESS';
+  e.returnInfo = null;
+  e.lastRejection = null;
+  addTimelineEntry(e, actor, 'forwarded', 'Forwarded to ' + next.name + ' (' + ROLE_LABEL[next.role] + ')', remarkId);
+  generateNotification(next.id, 'Event "' + e.title + '" forwarded to you for approval', e.id);
+  if (fromHodReview) {
+    generateNotification(e.facultyId, 'Your event "' + e.title + '" was approved by the HOD and forwarded to ' + next.name, e.id);
+  }
+}
+
+/* An authority in the chain approves */
+function approveEvent(e, actor, remarkText, scope) {
+  if (e.status !== 'IN_PROGRESS' || e.pendingWith !== actor.id || e.route[e.currentIndex] !== actor.id) {
+    throw new Error('This event is not currently awaiting your approval.');
+  }
+  let remarkId = null;
+  if (remarkText && remarkText.trim()) {
+    remarkId = addRemark(e, actor, remarkText.trim(), 'Approval', scope || 'chain').id;
+  }
+  addTimelineEntry(e, actor, 'approved', 'Approved by ' + actor.name + ' (' + ROLE_LABEL[actor.role] + ')', remarkId);
+
+  if (e.currentIndex >= e.route.length - 1) {
+    e.status = 'APPROVED';
+    e.pendingWith = null;
+    addTimelineEntry(e, actor, 'final', 'Final approval granted — event is officially APPROVED');
+    generateNotification(e.facultyId, '"' + e.title + '" has received final approval', e.id);
+    generateNotification(hodId(e), '"' + e.title + '" has received final approval from the ' + ROLE_LABEL[actor.role], e.id);
+  } else {
+    e.currentIndex++;
+    const next = U(e.route[e.currentIndex]);
+    e.pendingWith = next.id;
+    addTimelineEntry(e, actor, 'forwarded', 'Forwarded to ' + next.name + ' (' + ROLE_LABEL[next.role] + ')');
+    generateNotification(next.id, 'Event "' + e.title + '" forwarded to you for approval', e.id);
+    generateNotification(e.facultyId, '"' + e.title + '" approved by ' + actor.name + '; now with ' + next.name, e.id);
+  }
+}
+
+/* Rejection — strict reverse-workflow: the event returns to the immediately
+   preceding approver in the stored route. If the HOD rejects the original
+   faculty submission, the preceding participant is the faculty member. */
+function rejectEvent(e, actor, reason, scope) {
+  if (!reason || !reason.trim()) throw new Error('A rejection reason is mandatory.');
+
+  if (e.status === 'PENDING_HOD' && e.pendingWith === actor.id && actor.role === 'hod') {
+    const r = addRemark(e, actor, reason.trim(), 'Rejection', 'faculty', [e.facultyId]);
+    e.status = 'REVISION';
+    e.pendingWith = e.facultyId;
+    e.lastRejection = { byId: actor.id, atIndex: e.route ? 0 : null, remarkId: r.id };
+    addTimelineEntry(e, actor, 'rejected', 'Returned to faculty for revision by HOD', r.id);
+    generateNotification(e.facultyId, '"' + e.title + '" was returned by the HOD for revision', e.id);
+    return;
+  }
+
+  if (e.status !== 'IN_PROGRESS' || e.pendingWith !== actor.id || e.route[e.currentIndex] !== actor.id) {
+    throw new Error('This event is not currently awaiting your decision.');
+  }
+  const prevId = e.route[e.currentIndex - 1];
+  const prev = U(prevId);
+  const r = addRemark(e, actor, reason.trim(), 'Rejection', scope || 'prev', [prevId]);
+  e.returnInfo   = { byId: actor.id, atIndex: e.currentIndex, remarkId: r.id, ts: now() };
+  e.lastRejection = { byId: actor.id, atIndex: e.currentIndex, remarkId: r.id };
+  e.status = 'RETURNED';
+  e.pendingWith = prevId;
+  addTimelineEntry(e, actor, 'rejected', 'Rejected by ' + actor.name + ' — returned to ' + prev.name + ' (' + ROLE_LABEL[prev.role] + ')', r.id);
+  generateNotification(prevId, '"' + e.title + '" was rejected by ' + actor.name + ' and returned to you', e.id);
+}
+
+/* Option A — previous approver returns the event to faculty for corrections */
+function returnToFaculty(e, actor, instructions) {
+  assertAssigned(e, actor, ['RETURNED']);
+  if (!instructions || !instructions.trim()) throw new Error('Correction instructions are required.');
+  const rej = e.remarks.find(r => r.id === (e.returnInfo && e.returnInfo.remarkId));
+  if (rej && !rej.sharedWith.includes(e.facultyId)) rej.sharedWith.push(e.facultyId); // share the relevant rejection reason
+  const r = addRemark(e, actor, instructions.trim(), 'Revision', 'faculty', [e.facultyId]);
+  e.status = 'REVISION';
+  e.pendingWith = e.facultyId;
+  e.returnInfo = null;
+  addTimelineEntry(e, actor, 'returned_to_faculty', 'Returned to ' + U(e.facultyId).name + ' for corrections', r.id);
+  generateNotification(e.facultyId, '"' + e.title + '" was returned to you for corrections', e.id);
+}
+
+/* Option B — previous approver addresses the concerns and resubmits upward */
+function resubmitToAuthority(e, actor, remarkText) {
+  assertAssigned(e, actor, ['RETURNED']);
+  if (!remarkText || !remarkText.trim()) throw new Error('Please add remarks addressing the concerns before resubmitting.');
+  const idx = e.returnInfo.atIndex;
+  const target = U(e.route[idx]);
+  const r = addRemark(e, actor, remarkText.trim(), 'Forwarding', 'next', [target.id]);
+  e.currentIndex = idx;
+  e.pendingWith = target.id;
+  e.status = 'IN_PROGRESS';
+  e.returnInfo = null;
+  e.lastRejection = null;
+  addTimelineEntry(e, actor, 'resubmitted', 'Reviewed and resubmitted to ' + target.name + ' (' + ROLE_LABEL[target.role] + ')', r.id);
+  generateNotification(target.id, '"' + e.title + '" was resubmitted to you by ' + actor.name, e.id);
+}
+
+/* Faculty edits and resubmits a returned event (always goes back to HOD) */
+function resubmitEvent(e, fac, updates, note) {
+  assertAssigned(e, fac, ['REVISION']);
+  Object.assign(e, updates);
+  e.revision = (e.revision || 0) + 1;
+  let remarkId = null;
+  if (note && note.trim()) remarkId = addRemark(e, fac, note.trim(), 'Forwarding', 'hod', [hodId(e)]).id;
+  e.status = 'PENDING_HOD';
+  e.pendingWith = hodId(e);
+  e.lastRejection = null;
+  addTimelineEntry(e, fac, 'resubmitted', 'Revised proposal resubmitted to HOD (revision ' + e.revision + ')', remarkId);
+  generateNotification(hodId(e), 'Revised event "' + e.title + '" resubmitted by ' + fac.name, e.id);
+}
+
+function getNextApprover(e) { return e.pendingWith ? U(e.pendingWith) : null; }
+function getPreviousApprover(e) {
+  if (!e.route || e.currentIndex <= 0) return U(e.facultyId);
+  return U(e.route[e.currentIndex - 1]);
+}
+
+/* ---------------- 4. PERMISSION ENGINE ---------------- */
+
+function isParticipant(u, e) {
+  if (u.id === e.facultyId) return true;
+  if (u.role === 'hod' && u.dept === e.department) return true;
+  if ((e.route || []).includes(u.id)) return true;
+  return (e.routeHistory || []).some(h => (h.route || []).includes(u.id));
+}
+
+function routeIndexOf(e, userId) { return (e.route || []).indexOf(userId); }
+
+/* Central gate — ALL remark rendering passes through this. */
+function canViewRemark(u, r, e) {
+  if (!isParticipant(u, e)) return false;
+  if (r.authorId === u.id) return true;
+  if (r.sharedWith && r.sharedWith.includes(u.id)) return true;
+  switch (r.scope) {
+    case 'private': return false;
+    case 'chain':   return true;
+    case 'faculty': return u.id === e.facultyId;
+    case 'hod':     return u.id === hodId(e);
+    case 'prev': { const i = routeIndexOf(e, r.authorId); return i > 0 && e.route[i - 1] === u.id; }
+    case 'next': { const i = routeIndexOf(e, r.authorId); return i >= 0 && i < e.route.length - 1 && e.route[i + 1] === u.id; }
+    default: return false;
+  }
+}
+
+/* Which workflow actions the current user may take on this event right now */
+function getUserPermissions(u, e) {
+  const a = [];
+  if (e.status === 'PENDING_HOD' && e.pendingWith === u.id && u.role === 'hod') a.push('hod_approve', 'hod_reject');
+  if (e.status === 'IN_PROGRESS' && e.pendingWith === u.id) a.push('approve', 'reject');
+  if (e.status === 'RETURNED' && e.pendingWith === u.id) {
+    a.push('return_faculty', 'resubmit_up');
+    if (u.role === 'hod') a.push('change_route');
+  }
+  if (e.status === 'REVISION' && e.pendingWith === u.id) a.push('edit_resubmit');
+  return a;
+}
+
+function visibleEvents(u) {
+  return state.events.filter(e => isParticipant(u, e));
+}
+
+/* ---------------- 5. SEED DATA (six demo scenarios) ---------------- */
+
+function at(daysAgo, h, m) {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  d.setHours(h == null ? 10 : h, m || 0, 0, 0);
+  return d.getTime();
+}
+function futureDate(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function seedState() {
+  state = { events: [], notifications: [], currentUserId: null };
+  const fac1 = U('fac1'), fac2 = U('fac2'), hod = U('hod1'),
+        dean = U('dean1'), dir = U('dir1'), reg = U('reg1'), vc = U('vc1');
+
+  const mk = (fac, data) => {
+    const e = createEvent(data, fac);
+    submitEvent(e, fac);
+    return e;
+  };
+
+  /* Additional confirmed events (populate calendars across roles) */
+  __clock = at(30, 9, 0);
+  const e9 = mk(fac1, {
+    title: 'Hackathon Kick-off: Smart Campus Challenge',
+    description: 'Opening session of the 48-hour Smart Campus hackathon — problem statements, team formation, mentor introductions and briefing on judging criteria.',
+    category: 'Competition', date: futureDate(-4), startTime: '10:00', endTime: '12:00',
+    participants: 140, audience: 'BS students of all computing programmes',
+    venueId: 'v1', specialReq: 'Mentor desks along the side aisle', equipment: 'Projector, two wireless microphones', notes: '', attachments: []
+  });
+  __clock = at(29, 11, 0); forwardEvent(e9, hod, 'B', 'Recommended. Student engagement event with industry mentors.', 'chain');
+  __clock = at(28, 10, 0); approveEvent(e9, dean, 'Supported.', 'chain');
+  __clock = at(27, 12, 0); approveEvent(e9, reg, 'No clash with the academic calendar.', 'chain');
+  __clock = at(26, 15, 0); approveEvent(e9, vc, 'Approved.', 'chain');
+
+  __clock = at(16, 9, 30);
+  const e8 = mk(fac1, {
+    title: 'Board of Studies Meeting — BSCS Curriculum Review',
+    description: 'Board of Studies meeting to review the revised BSCS scheme of studies, elective streams and HEC curriculum alignment ahead of the next academic session.',
+    category: 'Meeting', date: futureDate(8), startTime: '14:00', endTime: '16:00',
+    participants: 18, audience: 'Board of Studies members and external experts',
+    venueId: 'v5', specialReq: 'Printed agenda folders, tea service', equipment: 'Video conferencing setup for the external member', notes: '', attachments: ['BoS_Agenda.pdf']
+  });
+  __clock = at(15, 11, 0); forwardEvent(e8, hod, 'C', 'Statutory meeting; agenda attached.', 'chain');
+  __clock = at(14, 10, 30); approveEvent(e8, dir, 'Approved from the academics side.', 'chain');
+  __clock = at(13, 12, 0); approveEvent(e8, reg, 'Notification to members will be issued by this office.', 'chain');
+  __clock = at(12, 16, 0); approveEvent(e8, vc, 'Approved.', 'chain');
+
+  __clock = at(10, 9, 0);
+  const e7 = mk(fac2, {
+    title: 'Faculty Development Program: Outcome-Based Education',
+    description: 'Training session for faculty on outcome-based education — writing measurable CLOs, mapping to PLOs and designing aligned assessments for accreditation.',
+    category: 'Training', date: futureDate(3), startTime: '09:30', endTime: '12:30',
+    participants: 45, audience: 'Faculty members of the Faculty of Computing & AI',
+    venueId: 'v4', specialReq: '', equipment: 'Projector, flip charts', notes: '', attachments: ['FDP_Outline.pdf']
+  });
+  __clock = at(9, 11, 30); forwardEvent(e7, hod, 'D', 'Useful for upcoming accreditation visit. Recommended.', 'chain');
+  __clock = at(8, 10, 0);  approveEvent(e7, dean, 'Strongly supported.', 'chain');
+  __clock = at(7, 14, 0);  approveEvent(e7, vc, 'Approved.', 'chain');
+
+  /* Scenario 6 — fully approved (Route A) */
+  __clock = at(24, 9, 15);
+  const e6 = mk(fac1, {
+    title: 'International Conference on Emerging Technologies (ICET)',
+    description: 'Two-track international conference covering AI, cybersecurity and sustainable computing, with keynote sessions from industry and academia, peer-reviewed paper presentations and a poster exhibition.',
+    category: 'Conference', date: futureDate(24), startTime: '09:00', endTime: '17:00',
+    participants: 350, audience: 'Faculty, researchers and graduate students',
+    venueId: 'v3', specialReq: 'Stage backdrop, registration desks, guest parking passes',
+    equipment: 'Two projectors, conference audio system, lapel microphones, recording setup',
+    notes: 'International speakers will join Session 2 remotely.', attachments: ['ICET_Concept_Note.pdf', 'Tentative_Program.docx']
+  });
+  __clock = at(23, 11, 40); forwardEvent(e6, hod, 'A', 'Well-prepared proposal with a confirmed speaker list. Recommended for administrative approval.', 'chain');
+  __clock = at(22, 10, 5);  approveEvent(e6, dean, 'Strong academic value and good visibility for the faculty. Recommended.', 'chain');
+  __clock = at(20, 15, 25); approveEvent(e6, dir, 'Logistics and budget plan reviewed; feasible as proposed.', 'chain');
+  __clock = at(18, 12, 10); approveEvent(e6, vc, 'Approved. Proceed with arrangements and keep the Registrar office informed.', 'chain');
+
+  /* Scenario 5 — rejected by Registrar → returned to HOD → returned to
+     faculty → revised and resubmitted (now pending HOD again) */
+  __clock = at(12, 10, 20);
+  const e5 = mk(fac1, {
+    title: 'Cybersecurity Awareness Seminar',
+    description: 'Half-day seminar on password hygiene, phishing awareness and safe use of university IT systems, aimed at undergraduate students. Includes a live social-engineering demonstration.',
+    category: 'Seminar', date: futureDate(38), startTime: '10:00', endTime: '13:00',
+    participants: 75, audience: 'Undergraduate students (all semesters)',
+    venueId: 'v5', specialReq: 'Standee display at entrance',
+    equipment: 'Projector, one wireless microphone', notes: '', attachments: ['Seminar_Outline.pdf']
+  });
+  __clock = at(11, 12, 0);  forwardEvent(e5, hod, 'F', 'Content reviewed; useful and timely for students. Forwarding for administrative approval.', 'next');
+  __clock = at(9, 10, 30);  rejectEvent(e5, reg, 'The proposed date clashes with the mid-term examination window notified by the Examination Cell. Please reschedule outside the examination period.', 'prev');
+  __clock = at(8, 11, 15);  returnToFaculty(e5, hod, 'Please shift the seminar to a date after the mid-term window and confirm venue availability for the new date before resubmitting.');
+  __clock = at(6, 16, 45);  resubmitEvent(e5, fac1, { date: futureDate(52) }, 'Date moved beyond the examination window as advised. Venue availability re-confirmed with LTC office. No other changes.');
+
+  /* Scenario 4 — rejected by Director → currently RETURNED, pending with HOD */
+  __clock = at(7, 9, 50);
+  const e4 = mk(fac2, {
+    title: 'Industry Open House & Career Fair',
+    description: 'Annual career fair connecting final-year students with recruiting partners. 25+ companies expected, with on-spot CV screening booths, mock interview corners and an employer networking lunch.',
+    category: 'Other', date: futureDate(45), startTime: '09:30', endTime: '16:30',
+    participants: 400, audience: 'Final-year students, alumni, invited industry partners',
+    venueId: 'v3', specialReq: 'Company booth setup, branding space, catering area for networking lunch',
+    equipment: 'PA system, 30 booth tables, power extensions for each booth',
+    notes: 'Placement office will co-organize.', attachments: ['Company_List.xlsx']
+  });
+  __clock = at(6, 12, 30); forwardEvent(e4, hod, 'E', 'Placement office has confirmed partner interest. Recommended.', 'next');
+  __clock = at(2, 10, 10); rejectEvent(e4, dir, 'Expected footfall plus booth staff exceeds safe single-day capacity planning for the Auditorium. Either cap registrations with staggered entry slots or split the fair across two days.', 'prev');
+
+  /* Scenario 3 — approved by HOD and Dean, pending Registrar (Route B) */
+  __clock = at(5, 10, 5);
+  const e3 = mk(fac1, {
+    title: 'Inter-University Programming Competition',
+    description: 'Timed team-based programming contest open to universities across the twin cities. Three-member teams, five-hour contest window, with an opening briefing and prize distribution ceremony.',
+    category: 'Competition', date: futureDate(20), startTime: '09:00', endTime: '16:00',
+    participants: 110, audience: 'Student teams from invited universities',
+    venueId: 'v1', specialReq: 'Contest network isolation, printed problem sets, judges room',
+    equipment: '40 lab PCs on contest image, scoreboard display, backup UPS',
+    notes: 'Requires coordination with IT services for the contest network.', attachments: []
+  });
+  __clock = at(4, 12, 20); forwardEvent(e3, hod, 'B', 'Good outreach opportunity for the department. Proposal is complete.', 'chain');
+  __clock = at(3, 10, 40); approveEvent(e3, dean, 'Supported. The faculty has run this format successfully before.', 'chain');
+
+  /* Scenario 2 — approved by HOD, pending Dean (Route A) */
+  __clock = at(3, 9, 30);
+  const e2 = mk(fac1, {
+    title: 'AI Research Workshop for Graduate Students',
+    description: 'Hands-on workshop on experiment design and reproducible research for MS/PhD students, covering literature review tooling, dataset versioning and paper-writing clinics in the afternoon session.',
+    category: 'Workshop', date: futureDate(9), startTime: '10:00', endTime: '15:30',
+    participants: 60, audience: 'MS and PhD students of the faculty',
+    venueId: 'v5', specialReq: '',
+    equipment: 'Projector, whiteboard, extension cables for participant laptops',
+    notes: 'Light refreshments during the mid-session break.', attachments: ['Workshop_Plan.pdf']
+  });
+  __clock = at(2, 14, 10); forwardEvent(e2, hod, 'A', 'Endorsed. Well-scoped for graduate students; resource needs are minimal.', 'chain');
+
+  /* Scenario 1 — freshly submitted, pending HOD approval */
+  __clock = Date.now() - 2 * 3600 * 1000;
+  mk(fac2, {
+    title: 'Guest Lecture: Quantum Computing Fundamentals',
+    description: 'A 90-minute guest lecture by a visiting researcher introducing qubits, superposition and current quantum hardware, followed by an open Q&A session with students.',
+    category: 'Seminar', date: futureDate(3), startTime: '11:00', endTime: '13:00',
+    participants: 90, audience: 'BS and MS Computer Science students',
+    venueId: 'v2', specialReq: 'Welcome souvenir for the guest speaker',
+    equipment: 'Projector, podium microphone', notes: '', attachments: []
+  });
+
+  __clock = null;
+
+  /* Keep only actionable notifications unread so badges look realistic */
+  state.notifications.forEach(n => {
+    const e = getEvent(n.eventId);
+    n.read = !(e && e.pendingWith === n.userId);
+  });
+}
+/* ---------------- 6. RENDER HELPERS ---------------- */
+
+let ui = { view:'dashboard', eventId:null, editId:null, listMode:'all',
+           search:'', statusFilter:'ALL', catFilter:'ALL', sortBy:'updated',
+           notifOpen:false, userMenu:false, sideOpen:false, back:'dashboard',
+           cal:{ view:'month', cursor:null, show:{ confirmed:true, pending:true } } };
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const fmtDT = ts => new Date(ts).toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
+const fmtFull = ts => new Date(ts).toLocaleString('en-GB', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
+const fmtEventDate = d => { try { return new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', year:'numeric' }); } catch (err) { return d; } };
+function timeAgo(ts) {
+  const s = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60); if (m < 60) return m + 'm ago';
+  const h = Math.floor(m / 60); if (h < 24) return h + 'h ago';
+  const d = Math.floor(h / 24); if (d < 7) return d + 'd ago';
+  return new Date(ts).toLocaleDateString('en-GB', { day:'numeric', month:'short' });
+}
+const fmtTime12 = t => { if (!t) return ''; const p = t.split(':'); let h = +p[0]; const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + p[1] + ' ' + ap; };
+
+const AV_COLORS = { faculty:'bg-sky-100 text-sky-800', hod:'bg-indigo-100 text-indigo-800', dean:'bg-violet-100 text-violet-800', director:'bg-teal-100 text-teal-800', registrar:'bg-amber-100 text-amber-800', vc:'bg-navy-100 text-navy-800' };
+const avatar = (u, sz) => '<span class="inline-flex items-center justify-center rounded-full font-semibold shrink-0 ' + (AV_COLORS[u.role] || 'bg-slate-100 text-slate-700') + ' ' + (sz || 'w-8 h-8 text-xs') + '">' + u.initials + '</span>';
+
+const statusPill = st => { const m = STATUS_META[st]; return '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ' + m.cls + '"><span class="w-1.5 h-1.5 rounded-full ' + m.dot + '"></span>' + m.label + '</span>'; };
+
+const typeChip = t => { const c = { Approval:'bg-emerald-50 text-emerald-700 border-emerald-200', Rejection:'bg-rose-50 text-rose-700 border-rose-200', Forwarding:'bg-sky-50 text-sky-700 border-sky-200', Revision:'bg-orange-50 text-orange-700 border-orange-200' }[t] || 'bg-slate-50 text-slate-600 border-slate-200'; return '<span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ' + c + '">' + t + '</span>'; };
+
+const scopeChip = s => '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium inline-flex items-center gap-1"><i data-lucide="eye" class="w-3 h-3"></i>' + (SCOPES[s] || s) + '</span>';
+
+function refreshIcons() { if (window.lucide) lucide.createIcons(); }
+
+/* ---------------- 7. MAIN RENDER ---------------- */
+
+function render() {
+  const root = document.getElementById('app');
+  root.innerHTML = state.currentUserId ? shellHtml() : loginHtml();
+  refreshIcons();
+}
+
+/* ----- Login / account picker ----- */
+function loginHtml() {
+  const groups = [
+    { title:'Faculty', ids:['fac1','fac2'] },
+    { title:'Department', ids:['hod1'] },
+    { title:'Administration', ids:['dean1','dir1','reg1','vc1'] }
+  ];
+  const cards = groups.map(g =>
+    '<div><div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">' + g.title + '</div>' +
+    '<div class="grid sm:grid-cols-2 gap-2.5">' + g.ids.map(id => { const u = U(id); return (
+      '<button onclick="switchUser(\'' + u.id + '\')" class="btn flex items-center gap-3 p-3 bg-white border border-slate-200 rounded-lg text-left hover:border-navy-400 hover:bg-navy-50/40 shadow-card">' +
+      avatar(u, 'w-10 h-10 text-sm') +
+      '<span class="min-w-0"><span class="block text-sm font-semibold text-slate-800 truncate">' + u.name + '</span>' +
+      '<span class="block text-xs text-slate-500 truncate">' + u.designation + '</span></span>' +
+      '<i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 ml-auto shrink-0"></i></button>'); }).join('') + '</div></div>'
+  ).join('');
+
+  return (
+    '<div class="min-h-screen flex">' +
+      '<div class="hidden lg:flex w-[42%] bg-navy-900 text-white flex-col justify-between p-12 relative overflow-hidden">' +
+        '<div class="absolute -right-24 -top-24 w-96 h-96 rounded-full bg-navy-800/60"></div>' +
+        '<div class="absolute -right-10 bottom-10 w-64 h-64 rounded-full bg-navy-800/40"></div>' +
+        '<div class="relative">' +
+          '<div class="flex items-center gap-3"><div class="w-11 h-11 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center font-extrabold text-lg">AU</div>' +
+          '<div><div class="font-bold leading-tight">Air University</div><div class="text-navy-300 text-xs">Islamabad, Pakistan</div></div></div>' +
+          '<h1 class="mt-14 text-3xl font-extrabold leading-snug">Institutional Event<br>Management &amp; Approval</h1>' +
+          '<p class="mt-4 text-navy-200 text-sm leading-relaxed max-w-md">Propose, review and approve university events through dynamically selected administrative approval chains — with complete audit history and scoped remarks.</p>' +
+          '<ul class="mt-8 space-y-3 text-sm text-navy-100">' +
+            ['Dynamic approval routing selected by the HOD','Reverse-workflow rejections to the previous approver','Permission-aware remarks and full event timelines'].map(t =>
+              '<li class="flex items-center gap-2.5"><i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>' + t + '</li>').join('') +
+          '</ul>' +
+        '</div>' +
+        '<div class="relative text-xs text-navy-400">Interactive demonstration · data is stored locally in your browser</div>' +
+      '</div>' +
+      '<div class="flex-1 flex items-center justify-center p-6 sm:p-10 bg-[#f5f6f8]">' +
+        '<div class="w-full max-w-xl fade-in">' +
+          '<div class="lg:hidden flex items-center gap-3 mb-8"><div class="w-10 h-10 rounded-lg bg-navy-900 text-white flex items-center justify-center font-extrabold">AU</div><div><div class="font-bold text-slate-800">Air University</div><div class="text-xs text-slate-500">Event Management &amp; Approval System</div></div></div>' +
+          '<h2 class="text-xl font-bold text-slate-800">Sign in with a demo account</h2>' +
+          '<p class="text-sm text-slate-500 mt-1 mb-7">Pick a role to explore its dashboard. You can switch accounts anytime from the top bar — application data is shared across roles.</p>' +
+          '<div class="space-y-6">' + cards + '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>');
+}
+
+/* ----- App shell ----- */
+function navItems(u) {
+  const items = [{ id:'dashboard', label:'Dashboard', icon:'layout-dashboard' }, { id:'calendar', label:'Calendar', icon:'calendar-range' }];
+  if (u.role === 'faculty') {
+    items.push({ id:'events', label:'My Events', icon:'calendar-days' });
+    items.push({ id:'create', label:'Create Event', icon:'plus-circle' });
+  } else if (u.role === 'hod') {
+    items.push({ id:'pending', label:'Pending Requests', icon:'inbox' });
+    items.push({ id:'events', label:'Department Events', icon:'calendar-days' });
+  } else {
+    items.push({ id:'pending', label:'Approvals Inbox', icon:'inbox' });
+    items.push({ id:'events', label:'All My Events', icon:'calendar-days' });
+  }
+  return items;
+}
+
+function pendingCount(u) {
+  return visibleEvents(u).filter(e => e.pendingWith === u.id).length;
+}
+
+function sidebarHtml(u) {
+  const activeNav = (ui.view === 'events' && ui.listMode === 'pending') ? 'pending'
+                  : (ui.view === 'detail' || ui.view === 'edit') ? null
+                  : ui.view;
+  const nav = navItems(u).map(it => {
+    const navId = it.id === 'pending' ? 'pending' : it.id;
+    const active = activeNav === navId || (navId === 'events' && activeNav === 'events' && ui.listMode !== 'pending' && ui.view === 'events');
+    const badge = navId === 'pending' ? pendingCount(u) : 0;
+    return '<button onclick="uiNav(\'' + navId + '\')" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-md text-[13px] font-medium ' +
+      (active ? 'bg-white/10 text-white' : 'text-navy-200 hover:bg-white/5 hover:text-white') + '">' +
+      '<i data-lucide="' + it.icon + '" class="w-4 h-4 shrink-0"></i><span>' + it.label + '</span>' +
+      (badge ? '<span class="ml-auto bg-rose-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center">' + badge + '</span>' : '') +
+      '</button>';
+  }).join('');
+
+  return (
+    '<aside class="w-60 bg-navy-900 text-white flex-col shrink-0 ' + (ui.sideOpen ? 'flex fixed inset-y-0 left-0 z-40 shadow-pop' : 'hidden') + ' lg:flex lg:static">' +
+      '<div class="flex items-center gap-2.5 px-4 h-16 border-b border-white/10">' +
+        '<div class="w-9 h-9 rounded-md bg-white/10 border border-white/15 flex items-center justify-center font-extrabold text-sm">AU</div>' +
+        '<div class="leading-tight"><div class="text-[13px] font-bold">Air University</div><div class="text-[10px] text-navy-300 tracking-wide">EVENT MANAGEMENT</div></div>' +
+        '<button class="lg:hidden ml-auto text-navy-300" onclick="toggleSide()"><i data-lucide="x" class="w-4 h-4"></i></button>' +
+      '</div>' +
+      '<nav class="flex-1 px-3 py-4 space-y-1">' + nav + '</nav>' +
+      '<div class="px-3 py-4 border-t border-white/10">' +
+        '<div class="flex items-center gap-2.5 px-2">' + avatar(u, 'w-9 h-9 text-xs') +
+          '<div class="min-w-0"><div class="text-[13px] font-semibold truncate">' + u.name + '</div><div class="text-[11px] text-navy-300 truncate">' + ROLE_LABEL[u.role] + '</div></div>' +
+        '</div>' +
+      '</div>' +
+    '</aside>' +
+    (ui.sideOpen ? '<div class="fixed inset-0 bg-navy-950/40 z-30 lg:hidden" onclick="toggleSide()"></div>' : ''));
+}
+
+function viewTitle() {
+  const t = { dashboard:'Dashboard', events:(ui.listMode === 'pending' ? 'Pending Approvals' : 'Events'), detail:'Event Details', calendar:'Calendar', create:'Create Event', edit:'Edit & Resubmit' };
+  return t[ui.view] || '';
+}
+
+function topbarHtml(u) {
+  const unread = state.notifications.filter(n => n.userId === u.id && !n.read);
+  const notifList = state.notifications.filter(n => n.userId === u.id).sort((a, b) => b.ts - a.ts).slice(0, 12);
+
+  const notifDD = !ui.notifOpen ? '' :
+    '<div class="absolute right-0 top-11 w-[340px] bg-white border border-slate-200 rounded-lg shadow-pop z-50 fade-in">' +
+      '<div class="flex items-center justify-between px-4 py-2.5 border-b border-slate-100"><span class="text-[13px] font-semibold text-slate-700">Notifications</span>' +
+      (unread.length ? '<button onclick="markAllRead()" class="text-[11px] font-medium text-navy-600 hover:underline">Mark all read</button>' : '') + '</div>' +
+      '<div class="max-h-[340px] overflow-y-auto">' +
+      (notifList.length ? notifList.map(n =>
+        '<button onclick="openNotif(\'' + n.id + '\')" class="w-full text-left px-4 py-2.5 flex gap-2.5 border-b border-slate-50 row-hover">' +
+        '<span class="mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ' + (n.read ? 'bg-slate-200' : 'bg-navy-600') + '"></span>' +
+        '<span class="min-w-0"><span class="block text-xs ' + (n.read ? 'text-slate-500' : 'text-slate-700 font-medium') + ' leading-snug">' + esc(n.text) + '</span>' +
+        '<span class="block text-[10px] text-slate-400 mt-0.5">' + timeAgo(n.ts) + '</span></span></button>').join('')
+        : '<div class="px-4 py-8 text-center text-xs text-slate-400">No notifications yet</div>') +
+      '</div></div>';
+
+  const menu = !ui.userMenu ? '' :
+    '<div class="absolute right-0 top-12 w-64 bg-white border border-slate-200 rounded-lg shadow-pop z-50 fade-in overflow-hidden">' +
+      '<div class="px-4 py-3 border-b border-slate-100"><div class="text-[13px] font-semibold text-slate-800">' + u.name + '</div><div class="text-[11px] text-slate-500">' + u.designation + '</div></div>' +
+      '<div class="px-2 py-2 border-b border-slate-100"><div class="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Switch demo account</div>' +
+      USERS.filter(x => x.id !== u.id).map(x =>
+        '<button onclick="switchUser(\'' + x.id + '\')" class="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-md row-hover text-left">' + avatar(x, 'w-6 h-6 text-[9px]') +
+        '<span class="text-xs text-slate-700 font-medium truncate">' + x.name + '</span><span class="ml-auto text-[10px] text-slate-400">' + ROLE_LABEL[x.role] + '</span></button>').join('') + '</div>' +
+      '<div class="px-2 py-2">' +
+        '<button onclick="resetDemo()" class="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-md row-hover text-left text-xs text-slate-600"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>Reset demo data</button>' +
+        '<button onclick="logout()" class="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-md row-hover text-left text-xs text-slate-600"><i data-lucide="log-out" class="w-3.5 h-3.5"></i>Sign out</button>' +
+      '</div></div>';
+
+  return (
+    '<header class="h-16 bg-white border-b border-slate-200 flex items-center gap-3 px-4 sm:px-6 shrink-0 relative z-20">' +
+      '<button class="lg:hidden text-slate-500" onclick="toggleSide()"><i data-lucide="menu" class="w-5 h-5"></i></button>' +
+      '<div><div class="text-[15px] font-bold text-slate-800 leading-tight">' + viewTitle() + '</div>' +
+      '<div class="text-[11px] text-slate-400">Air University · Event Management &amp; Approval System</div></div>' +
+      '<div class="ml-auto flex items-center gap-2 sm:gap-3">' +
+        '<div class="hidden md:flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-md px-2.5 h-9 w-64">' +
+          '<i data-lucide="search" class="w-3.5 h-3.5 text-slate-400"></i>' +
+          '<input id="global-search" placeholder="Search events…" class="bg-transparent text-xs w-full placeholder:text-slate-400" value="' + esc(ui.search) + '" onkeydown="globalSearchKey(event)">' +
+        '</div>' +
+        '<div class="relative"><button onclick="toggleNotif()" class="btn relative w-9 h-9 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-500 hover:text-navy-700 hover:border-navy-300">' +
+          '<i data-lucide="bell" class="w-4 h-4"></i>' +
+          (unread.length ? '<span class="absolute -top-1.5 -right-1.5 bg-rose-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center">' + unread.length + '</span>' : '') +
+        '</button>' + notifDD + '</div>' +
+        '<div class="relative"><button onclick="toggleUserMenu()" class="btn flex items-center gap-2 pl-1 pr-2 h-10 rounded-md hover:bg-slate-50">' + avatar(u) +
+          '<span class="hidden sm:block text-left"><span class="block text-xs font-semibold text-slate-700 leading-tight max-w-[170px] truncate">' + u.name + '</span><span class="block text-[10px] text-slate-400">' + ROLE_LABEL[u.role] + '</span></span>' +
+          '<i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i></button>' + menu + '</div>' +
+      '</div>' +
+    '</header>');
+}
+
+function shellHtml() {
+  const u = cur();
+  let view = '';
+  if (ui.view === 'dashboard') view = dashboardHtml(u);
+  else if (ui.view === 'events') view = eventsViewHtml(u);
+  else if (ui.view === 'detail') view = detailHtml(u);
+  else if (ui.view === 'calendar') view = calendarHtml(u);
+  else if (ui.view === 'create') view = formHtml(u, null);
+  else if (ui.view === 'edit') view = formHtml(u, getEvent(ui.editId));
+  return (
+    '<div class="flex h-screen overflow-hidden">' + sidebarHtml(u) +
+      '<div class="flex-1 flex flex-col min-w-0">' + topbarHtml(u) +
+        '<main class="flex-1 overflow-y-auto p-4 sm:p-6"><div class="max-w-6xl mx-auto fade-in">' + view + '</div></main>' +
+      '</div>' +
+    '</div>');
+}
+
+/* ---------------- 8. DASHBOARDS ---------------- */
+
+function statCard(label, value, icon, tone) {
+  return '<div class="bg-white border border-slate-200 rounded-lg p-4 flex items-center gap-3 shadow-card">' +
+    '<div class="w-9 h-9 rounded-md flex items-center justify-center shrink-0 ' + tone + '"><i data-lucide="' + icon + '" class="w-4 h-4"></i></div>' +
+    '<div><div class="text-xl font-extrabold text-slate-800 leading-none">' + value + '</div>' +
+    '<div class="text-[10px] uppercase tracking-wider font-semibold text-slate-400 mt-1.5">' + label + '</div></div></div>';
+}
+
+function dashboardHtml(u) {
+  const mine = visibleEvents(u);
+  const pendingMine = mine.filter(e => e.pendingWith === u.id);
+  let stats = '', heading = '', sub = '';
+
+  if (u.role === 'faculty') {
+    const my = mine.filter(e => e.facultyId === u.id);
+    heading = 'Welcome back, ' + u.name.split(' ')[1];
+    sub = 'Track your event proposals through the approval process.';
+    stats = [
+      statCard('Total Submitted', my.length, 'calendar-days', 'bg-navy-100 text-navy-700'),
+      statCard('Pending HOD', my.filter(e => e.status === 'PENDING_HOD').length, 'clock', 'bg-amber-100 text-amber-700'),
+      statCard('Pending Admin', my.filter(e => e.status === 'IN_PROGRESS' || e.status === 'RETURNED').length, 'send', 'bg-sky-100 text-sky-700'),
+      statCard('Needs Revision', my.filter(e => e.status === 'REVISION').length, 'corner-up-left', 'bg-orange-100 text-orange-700'),
+      statCard('Approved', my.filter(e => e.status === 'APPROVED').length, 'badge-check', 'bg-emerald-100 text-emerald-700')
+    ].join('');
+  } else if (u.role === 'hod') {
+    heading = 'Department overview';
+    sub = 'Review faculty proposals, select approval routes and coordinate returned events.';
+    stats = [
+      statCard('Pending Faculty Requests', mine.filter(e => e.status === 'PENDING_HOD').length, 'inbox', 'bg-amber-100 text-amber-700'),
+      statCard('Returned To Me', mine.filter(e => e.status === 'RETURNED' && e.pendingWith === u.id).length, 'corner-up-left', 'bg-rose-100 text-rose-700'),
+      statCard('In Approval Chain', mine.filter(e => e.status === 'IN_PROGRESS').length, 'send', 'bg-sky-100 text-sky-700'),
+      statCard('With Faculty', mine.filter(e => e.status === 'REVISION').length, 'undo-2', 'bg-orange-100 text-orange-700'),
+      statCard('Approved', mine.filter(e => e.status === 'APPROVED').length, 'badge-check', 'bg-emerald-100 text-emerald-700')
+    ].join('');
+  } else {
+    const approvedByMe = mine.filter(e => e.timeline.some(t => t.actorId === u.id && t.action === 'approved')).length;
+    const returnedByMe = mine.filter(e => e.timeline.some(t => t.actorId === u.id && t.action === 'rejected')).length;
+    heading = 'Approvals overview';
+    sub = 'Events forwarded to you through their selected approval routes.';
+    stats = [
+      statCard('Awaiting My Decision', pendingMine.length, 'inbox', 'bg-amber-100 text-amber-700'),
+      statCard('Approved By Me', approvedByMe, 'check-circle-2', 'bg-emerald-100 text-emerald-700'),
+      statCard('Returned By Me', returnedByMe, 'corner-up-left', 'bg-rose-100 text-rose-700'),
+      statCard('Total In My Workflows', mine.length, 'calendar-days', 'bg-navy-100 text-navy-700')
+    ].join('');
+  }
+
+  const pendingBlock = pendingMine.length ?
+    '<div class="bg-white border border-slate-200 rounded-lg shadow-card mt-6">' +
+      '<div class="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100">' +
+        '<i data-lucide="alert-circle" class="w-4 h-4 text-amber-500"></i>' +
+        '<span class="text-sm font-bold text-slate-800">Requires your action</span>' +
+        '<span class="text-[11px] font-semibold bg-amber-100 text-amber-800 rounded-full px-2 py-0.5">' + pendingMine.length + '</span></div>' +
+      eventsTable(pendingMine, u, true) + '</div>' : '';
+
+  const recent = [...mine].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
+  const recentBlock =
+    '<div class="bg-white border border-slate-200 rounded-lg shadow-card mt-6">' +
+      '<div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">' +
+        '<span class="text-sm font-bold text-slate-800">Recent events</span>' +
+        '<button onclick="uiNav(\'events\')" class="text-xs font-semibold text-navy-600 hover:underline">View all</button></div>' +
+      eventsTable(recent, u, false) + '</div>';
+
+  const createBtn = u.role === 'faculty' ?
+    '<button onclick="uiNav(\'create\')" class="btn inline-flex items-center gap-2 bg-navy-800 hover:bg-navy-700 text-white text-[13px] font-semibold px-4 h-10 rounded-md shadow-card"><i data-lucide="plus" class="w-4 h-4"></i>Create Event</button>' : '';
+
+  return (
+    '<div class="flex items-start justify-between gap-4 mb-5">' +
+      '<div><h1 class="text-lg font-extrabold text-slate-800">' + heading + '</h1><p class="text-[13px] text-slate-500 mt-0.5">' + sub + '</p></div>' + createBtn +
+    '</div>' +
+    '<div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-' + (u.role === 'faculty' || u.role === 'hod' ? '5' : '4') + ' gap-3">' + stats + '</div>' +
+    pendingBlock + upcomingCalendarCard(u) + recentBlock);
+}
+
+/* ---------------- 9. EVENTS LIST ---------------- */
+
+function filteredEvents(u) {
+  let list = visibleEvents(u);
+  if (ui.listMode === 'pending') list = list.filter(e => e.pendingWith === u.id);
+  const q = ui.search.trim().toLowerCase();
+  if (q) list = list.filter(e =>
+    e.title.toLowerCase().includes(q) || e.category.toLowerCase().includes(q) ||
+    U(e.facultyId).name.toLowerCase().includes(q) || (venueOf(e.venueId) || {}).name.toLowerCase().includes(q));
+  if (ui.statusFilter !== 'ALL') list = list.filter(e => e.status === ui.statusFilter);
+  if (ui.catFilter !== 'ALL') list = list.filter(e => e.category === ui.catFilter);
+  if (ui.sortBy === 'updated') list = [...list].sort((a, b) => b.updatedAt - a.updatedAt);
+  else if (ui.sortBy === 'date') list = [...list].sort((a, b) => a.date.localeCompare(b.date));
+  else list = [...list].sort((a, b) => a.title.localeCompare(b.title));
+  return list;
+}
+
+function eventsTable(list, u, compact) {
+  if (!list.length) return (
+    '<div class="py-14 text-center">' +
+      '<div class="w-12 h-12 mx-auto rounded-full bg-slate-100 flex items-center justify-center mb-3"><i data-lucide="calendar-x" class="w-5 h-5 text-slate-400"></i></div>' +
+      '<div class="text-sm font-semibold text-slate-600">No events found</div>' +
+      '<div class="text-xs text-slate-400 mt-1">Nothing matches the current view or filters.</div></div>');
+
+  const rows = list.map(e => {
+    const v = venueOf(e.venueId);
+    const pend = e.pendingWith ? U(e.pendingWith) : null;
+    return '<tr class="row-hover cursor-pointer border-b border-slate-50 last:border-0" onclick="uiOpenEvent(\'' + e.id + '\')">' +
+      '<td class="px-5 py-3"><div class="text-[13px] font-semibold text-slate-800 leading-snug">' + esc(e.title) +
+        (e.revision ? ' <span class="text-[10px] font-semibold text-orange-600 bg-orange-50 border border-orange-200 rounded px-1 py-0.5 align-middle ml-1">Rev ' + e.revision + '</span>' : '') + '</div>' +
+        '<div class="text-[11px] text-slate-400 mt-0.5">' + e.category + ' · ' + (v ? v.name : '—') + ' · by ' + U(e.facultyId).name + '</div></td>' +
+      '<td class="px-4 py-3 whitespace-nowrap text-xs text-slate-500 hidden md:table-cell">' + fmtEventDate(e.date) + '</td>' +
+      '<td class="px-4 py-3">' + statusPill(e.status) + '</td>' +
+      '<td class="px-4 py-3 hidden lg:table-cell">' + (pend ?
+        '<div class="flex items-center gap-2">' + avatar(pend, 'w-6 h-6 text-[9px]') + '<span class="text-xs text-slate-600">' + pend.name + '</span></div>' :
+        '<span class="text-xs text-slate-400">—</span>') + '</td>' +
+      (!compact ? '<td class="px-4 py-3 whitespace-nowrap text-[11px] text-slate-400 hidden xl:table-cell">' + timeAgo(e.updatedAt) + '</td>' : '') +
+      '<td class="px-4 py-3 text-right"><i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 inline-block"></i></td></tr>';
+  }).join('');
+
+  return '<div class="overflow-x-auto"><table class="w-full text-left"><thead><tr class="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-100">' +
+    '<th class="px-5 py-2.5 font-semibold">Event</th><th class="px-4 py-2.5 font-semibold hidden md:table-cell">Event Date</th>' +
+    '<th class="px-4 py-2.5 font-semibold">Status</th><th class="px-4 py-2.5 font-semibold hidden lg:table-cell">Pending With</th>' +
+    (!compact ? '<th class="px-4 py-2.5 font-semibold hidden xl:table-cell">Updated</th>' : '') + '<th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+}
+
+function eventsViewHtml(u) {
+  const title = ui.listMode === 'pending'
+    ? (u.role === 'hod' ? 'Requests awaiting your decision' : 'Events awaiting your decision')
+    : (u.role === 'faculty' ? 'My event proposals' : u.role === 'hod' ? 'Department events' : 'Events in my approval workflows');
+
+  return (
+    '<div class="flex flex-wrap items-center justify-between gap-3 mb-4">' +
+      '<div><h1 class="text-lg font-extrabold text-slate-800">' + title + '</h1></div>' +
+      (u.role === 'faculty' ? '<button onclick="uiNav(\'create\')" class="btn inline-flex items-center gap-2 bg-navy-800 hover:bg-navy-700 text-white text-[13px] font-semibold px-4 h-10 rounded-md"><i data-lucide="plus" class="w-4 h-4"></i>Create Event</button>' : '') +
+    '</div>' +
+    '<div class="bg-white border border-slate-200 rounded-lg shadow-card">' +
+      '<div class="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-slate-100">' +
+        '<div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-md px-2.5 h-9 flex-1 min-w-[180px] max-w-xs">' +
+          '<i data-lucide="search" class="w-3.5 h-3.5 text-slate-400"></i>' +
+          '<input id="flt-search" placeholder="Search title, venue, faculty…" class="bg-transparent text-xs w-full" value="' + esc(ui.search) + '" oninput="fltSearch(this.value)">' +
+        '</div>' +
+        '<select onchange="fltStatus(this.value)" class="h-9 text-xs border border-slate-200 rounded-md px-2 bg-white text-slate-600">' +
+          '<option value="ALL">All statuses</option>' +
+          Object.keys(STATUS_META).map(s => '<option value="' + s + '" ' + (ui.statusFilter === s ? 'selected' : '') + '>' + STATUS_META[s].label + '</option>').join('') + '</select>' +
+        '<select onchange="fltCat(this.value)" class="h-9 text-xs border border-slate-200 rounded-md px-2 bg-white text-slate-600">' +
+          '<option value="ALL">All categories</option>' +
+          CATEGORIES.map(c => '<option ' + (ui.catFilter === c ? 'selected' : '') + '>' + c + '</option>').join('') + '</select>' +
+        '<select onchange="fltSort(this.value)" class="h-9 text-xs border border-slate-200 rounded-md px-2 bg-white text-slate-600 ml-auto">' +
+          '<option value="updated" ' + (ui.sortBy === 'updated' ? 'selected' : '') + '>Recently updated</option>' +
+          '<option value="date" ' + (ui.sortBy === 'date' ? 'selected' : '') + '>Event date</option>' +
+          '<option value="title" ' + (ui.sortBy === 'title' ? 'selected' : '') + '>Title A–Z</option></select>' +
+      '</div>' +
+      '<div id="table-wrap">' + eventsTable(filteredEvents(u), u, false) + '</div>' +
+    '</div>');
+}
+
+function refreshTable() {
+  const wrap = document.getElementById('table-wrap');
+  if (wrap) { wrap.innerHTML = eventsTable(filteredEvents(cur()), cur(), false); refreshIcons(); }
+}
+
+/* ---------------- 10. EVENT DETAILS ---------------- */
+
+function routeNodeState(e, i) {
+  if (e.status === 'APPROVED') return 'done';
+  if (e.status === 'PENDING_HOD') return i === 0 ? 'current' : 'wait';
+  if (e.status === 'IN_PROGRESS') return i < e.currentIndex ? 'done' : (i === e.currentIndex ? 'current' : 'wait');
+  if (e.status === 'RETURNED') {
+    const atI = e.returnInfo.atIndex;
+    return i < atI - 1 ? 'done' : (i === atI - 1 ? 'current' : (i === atI ? 'rejected' : 'wait'));
+  }
+  if (e.status === 'REVISION') {
+    const lr = e.lastRejection;
+    if (lr && lr.atIndex != null && e.route) return i < lr.atIndex ? 'done' : (i === lr.atIndex ? 'rejected' : 'wait');
+    return 'wait';
+  }
+  return 'wait';
+}
+
+function stepNode(label, sub, stateName, initials) {
+  const styles = {
+    done:     { ring:'bg-emerald-500 text-white', icon:'check',  text:'text-slate-700' },
+    current:  { ring:'bg-amber-400 text-white',   icon:'clock',  text:'text-slate-800' },
+    rejected: { ring:'bg-rose-500 text-white',    icon:'x',      text:'text-rose-700' },
+    wait:     { ring:'bg-slate-200 text-slate-500', icon:null,   text:'text-slate-400' }
+  }[stateName];
+  return '<div class="flex flex-col items-center text-center min-w-[88px]">' +
+    '<div class="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shadow-sm ' + styles.ring + '">' +
+      (styles.icon ? '<i data-lucide="' + styles.icon + '" class="w-4 h-4"></i>' : (initials || '')) + '</div>' +
+    '<div class="mt-1.5 text-[11px] font-semibold ' + styles.text + ' leading-tight">' + label + '</div>' +
+    '<div class="text-[10px] text-slate-400 leading-tight max-w-[120px]">' + sub + '</div></div>';
+}
+
+function stepperHtml(e) {
+  const fac = U(e.facultyId);
+  const facState = e.status === 'REVISION' ? 'current' : 'done';
+  const nodes = [stepNode(fac.name.split(' ').slice(-1)[0] ? 'Faculty' : 'Faculty', fac.name, facState, fac.initials)];
+  const connectors = [];
+
+  if (e.route) {
+    e.route.forEach((idm, i) => {
+      const usr = U(idm);
+      nodes.push(stepNode(ROLE_LABEL[usr.role], usr.name, routeNodeState(e, i), usr.initials));
+    });
+  } else {
+    nodes.push(stepNode('HOD', userByRole('hod').name, e.status === 'PENDING_HOD' ? 'current' : (e.status === 'REVISION' ? 'rejected' : 'wait'), userByRole('hod').initials));
+    nodes.push('<div class="flex flex-col items-center text-center min-w-[120px]"><div class="w-9 h-9 rounded-full border-2 border-dashed border-slate-300 flex items-center justify-center"><i data-lucide="git-branch" class="w-4 h-4 text-slate-400"></i></div><div class="mt-1.5 text-[11px] font-medium text-slate-400 leading-tight">Administrative route</div><div class="text-[10px] text-slate-400">selected by HOD on approval</div></div>');
+  }
+
+  const parts = [];
+  nodes.forEach((n, i) => {
+    parts.push(n);
+    if (i < nodes.length - 1) parts.push('<div class="flex-1 h-0.5 bg-slate-200 min-w-[18px] mt-[-26px]"></div>');
+  });
+  return '<div class="flex items-start gap-1 overflow-x-auto pb-1 pt-1">' + parts.join('') + '</div>';
+}
+
+const TL_META = {
+  created:            { icon:'file-plus',   c:'bg-slate-100 text-slate-500 border-slate-200' },
+  submitted:          { icon:'send',        c:'bg-sky-50 text-sky-600 border-sky-200' },
+  approved:           { icon:'check',       c:'bg-emerald-50 text-emerald-600 border-emerald-200' },
+  route_selected:     { icon:'git-branch',  c:'bg-navy-100 text-navy-700 border-navy-200' },
+  route_changed:      { icon:'shuffle',     c:'bg-violet-50 text-violet-600 border-violet-200' },
+  forwarded:          { icon:'arrow-right', c:'bg-navy-100 text-navy-700 border-navy-200' },
+  rejected:           { icon:'corner-up-left', c:'bg-rose-50 text-rose-600 border-rose-200' },
+  returned_to_faculty:{ icon:'undo-2',      c:'bg-orange-50 text-orange-600 border-orange-200' },
+  resubmitted:        { icon:'refresh-ccw', c:'bg-sky-50 text-sky-600 border-sky-200' },
+  final:              { icon:'badge-check', c:'bg-emerald-50 text-emerald-600 border-emerald-200' }
+};
+
+function timelineHtml(e, u) {
+  const items = [...e.timeline].sort((a, b) => a.ts - b.ts).map(t => {
+    const actor = U(t.actorId);
+    const m = TL_META[t.action] || TL_META.created;
+    const remark = t.remarkId ? e.remarks.find(r => r.id === t.remarkId) : null;
+    let remarkHtml = '';
+    if (remark) {
+      remarkHtml = canViewRemark(u, remark, e)
+        ? '<div class="mt-2 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">' +
+            '<div class="flex items-center gap-1.5 mb-1">' + typeChip(remark.type) + scopeChip(remark.scope) + '</div>' +
+            '<div class="text-xs text-slate-600 leading-relaxed">' + esc(remark.content) + '</div></div>'
+        : '<div class="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400 italic"><i data-lucide="eye-off" class="w-3.5 h-3.5"></i>Remark not visible to you (restricted visibility)</div>';
+    }
+    return '<div class="tl-item relative flex gap-3 pb-5">' +
+      '<div class="tl-line"></div>' +
+      '<div class="w-9 h-9 rounded-full border flex items-center justify-center shrink-0 relative z-10 bg-white ' + m.c + '"><i data-lucide="' + m.icon + '" class="w-4 h-4"></i></div>' +
+      '<div class="min-w-0 flex-1 pt-0.5">' +
+        '<div class="text-[13px] font-semibold text-slate-700 leading-snug">' + esc(t.label) + '</div>' +
+        '<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[11px] text-slate-400">' +
+          '<span class="inline-flex items-center gap-1.5">' + avatar(actor, 'w-4 h-4 text-[7px]') + actor.name + '</span>' +
+          '<span>·</span><span>' + actor.designation + '</span><span>·</span><span>' + fmtFull(t.ts) + '</span></div>' +
+        remarkHtml +
+      '</div></div>';
+  }).join('');
+  return '<div class="pt-1">' + items + '</div>';
+}
+
+function remarksHtml(e, u) {
+  const visible = e.remarks.filter(r => canViewRemark(u, r, e)).sort((a, b) => b.ts - a.ts);
+  const hidden = e.remarks.length - visible.length;
+  const list = visible.length ? visible.map(r => {
+    const a = U(r.authorId);
+    return '<div class="border border-slate-200 rounded-md px-3.5 py-3">' +
+      '<div class="flex flex-wrap items-center gap-2 mb-1.5">' + avatar(a, 'w-6 h-6 text-[9px]') +
+        '<span class="text-xs font-semibold text-slate-700">' + a.name + '</span>' +
+        '<span class="text-[10px] text-slate-400">' + a.designation + '</span>' +
+        '<span class="ml-auto text-[10px] text-slate-400">' + fmtFull(r.ts) + '</span></div>' +
+      '<div class="text-xs text-slate-600 leading-relaxed mb-2">' + esc(r.content) + '</div>' +
+      '<div class="flex items-center gap-1.5">' + typeChip(r.type) + scopeChip(r.scope) + '</div></div>';
+  }).join('') : '<div class="text-xs text-slate-400 py-4 text-center">No remarks visible to you on this event.</div>';
+  return '<div class="space-y-2.5">' + list +
+    (hidden > 0 ? '<div class="flex items-center gap-1.5 text-[11px] text-slate-400 pt-1"><i data-lucide="eye-off" class="w-3.5 h-3.5"></i>' + hidden + ' remark' + (hidden > 1 ? 's' : '') + ' hidden by visibility permissions.</div>' : '') +
+    '</div>';
+}
+
+function infoRow(label, value, icon) {
+  return '<div class="flex gap-2.5 py-2 border-b border-slate-50 last:border-0">' +
+    '<i data-lucide="' + icon + '" class="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0"></i>' +
+    '<div class="min-w-0"><div class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">' + label + '</div>' +
+    '<div class="text-xs text-slate-700 mt-0.5 leading-relaxed">' + value + '</div></div></div>';
+}
+
+function actionsPanel(e, u) {
+  const perms = getUserPermissions(u, e);
+  const pend = getNextApprover(e);
+  const btn = (fn, label, icon, cls) =>
+    '<button onclick="' + fn + '" class="btn w-full flex items-center justify-center gap-2 h-10 rounded-md text-[13px] font-semibold ' + cls + '"><i data-lucide="' + icon + '" class="w-4 h-4"></i>' + label + '</button>';
+
+  let alertBox = '';
+  if (e.status === 'RETURNED' && e.pendingWith === u.id && e.returnInfo) {
+    const rej = e.remarks.find(r => r.id === e.returnInfo.remarkId);
+    const by = U(e.returnInfo.byId);
+    alertBox = '<div class="bg-rose-50 border border-rose-200 rounded-md px-3.5 py-3 mb-3">' +
+      '<div class="flex items-center gap-1.5 text-xs font-bold text-rose-700 mb-1"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>Rejected by ' + by.name + ' (' + ROLE_LABEL[by.role] + ')</div>' +
+      (rej && canViewRemark(u, rej, e) ? '<div class="text-xs text-rose-700/90 leading-relaxed">“' + esc(rej.content) + '”</div>' : '') +
+      '<div class="text-[11px] text-rose-600/80 mt-1.5">Review the concern, then either return the event to the faculty member for corrections or address it and resubmit.</div></div>';
+  }
+  if (e.status === 'REVISION' && e.pendingWith === u.id) {
+    const instr = [...e.remarks].reverse().find(r => (r.type === 'Revision' || r.type === 'Rejection') && canViewRemark(u, r, e));
+    alertBox = '<div class="bg-orange-50 border border-orange-200 rounded-md px-3.5 py-3 mb-3">' +
+      '<div class="flex items-center gap-1.5 text-xs font-bold text-orange-700 mb-1"><i data-lucide="info" class="w-3.5 h-3.5"></i>Corrections requested</div>' +
+      (instr ? '<div class="text-xs text-orange-700/90 leading-relaxed">“' + esc(instr.content) + '”</div>' : '') + '</div>';
+  }
+
+  const buttons = [];
+  if (perms.includes('hod_approve')) buttons.push(btn("actHodApprove('" + e.id + "')", 'Approve & Select Route', 'git-branch', 'bg-navy-800 hover:bg-navy-700 text-white'));
+  if (perms.includes('approve')) {
+    const last = e.currentIndex >= e.route.length - 1;
+    buttons.push(btn("actDecision('" + e.id + "','approve')", last ? 'Give Final Approval' : 'Approve & Forward', 'check', 'bg-emerald-600 hover:bg-emerald-700 text-white'));
+  }
+  if (perms.includes('resubmit_up')) buttons.push(btn("actResubmitUp('" + e.id + "')", 'Review & Resubmit to ' + (e.returnInfo ? U(e.route[e.returnInfo.atIndex]).name.split(' ').slice(-1)[0] : ''), 'arrow-up-right', 'bg-navy-800 hover:bg-navy-700 text-white'));
+  if (perms.includes('return_faculty')) buttons.push(btn("actReturnFaculty('" + e.id + "')", 'Return to Faculty for Corrections', 'undo-2', 'bg-white border border-orange-300 text-orange-700 hover:bg-orange-50'));
+  if (perms.includes('change_route')) buttons.push(btn("actChangeRoute('" + e.id + "')", 'Select Different Route & Forward', 'shuffle', 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'));
+  if (perms.includes('hod_reject')) buttons.push(btn("actDecision('" + e.id + "','reject')", 'Reject / Request Revision', 'corner-up-left', 'bg-white border border-rose-300 text-rose-600 hover:bg-rose-50'));
+  if (perms.includes('reject')) buttons.push(btn("actDecision('" + e.id + "','reject')", 'Reject & Return to Previous', 'corner-up-left', 'bg-white border border-rose-300 text-rose-600 hover:bg-rose-50'));
+  if (perms.includes('edit_resubmit')) buttons.push(btn("uiEdit('" + e.id + "')", 'Edit & Resubmit', 'pencil', 'bg-navy-800 hover:bg-navy-700 text-white'));
+
+  const statusLine = e.status === 'APPROVED'
+    ? '<div class="flex items-center gap-2 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2.5 text-xs font-semibold"><i data-lucide="badge-check" class="w-4 h-4"></i>Officially approved — all required approvals obtained.</div>'
+    : (pend ? '<div class="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-md px-3 py-2.5">' + avatar(pend, 'w-7 h-7 text-[10px]') +
+        '<div><div class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Currently pending with</div>' +
+        '<div class="text-xs font-semibold text-slate-700">' + pend.name + ' · ' + ROLE_LABEL[pend.role] + '</div></div></div>' : '');
+
+  return '<div class="bg-white border border-slate-200 rounded-lg shadow-card p-4">' +
+    '<div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-3">Available actions</div>' +
+    alertBox + statusLine +
+    (buttons.length ? '<div class="space-y-2 mt-3">' + buttons.join('') + '</div>'
+      : '<div class="text-[11px] text-slate-400 mt-3">No actions available to you at this workflow stage.</div>') +
+    '</div>';
+}
+
+function detailHtml(u) {
+  const e = getEvent(ui.eventId);
+  if (!e || !isParticipant(u, e)) {
+    return '<div class="bg-white border border-slate-200 rounded-lg p-10 text-center"><div class="text-sm font-semibold text-slate-600">Event not found or not accessible to your role.</div>' +
+      '<button onclick="uiNav(\'dashboard\')" class="btn mt-4 text-xs font-semibold text-navy-600 hover:underline">Back to dashboard</button></div>';
+  }
+  const v = venueOf(e.venueId);
+  const fac = U(e.facultyId);
+  const tpl = e.routeTemplateId ? tplOf(e.routeTemplateId) : null;
+
+  const routeHistoryHtml = (e.routeHistory || []).length ?
+    '<div class="mt-3 pt-3 border-t border-slate-100"><div class="text-[10px] uppercase tracking-wider font-semibold text-slate-400 mb-1.5">Earlier workflow attempts</div>' +
+    e.routeHistory.map(h => '<div class="text-[11px] text-slate-500 flex items-center gap-1.5"><i data-lucide="history" class="w-3 h-3"></i>Route ' + h.templateId + ': ' + routeChain(tplOf(h.templateId)) + ' <span class="text-slate-400">(archived ' + fmtFull(h.archivedAt) + ')</span></div>').join('') + '</div>' : '';
+
+  return (
+    '<button onclick="uiBack()" class="btn inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-navy-700 mb-4"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>Back</button>' +
+    '<div class="bg-white border border-slate-200 rounded-lg shadow-card p-5 mb-5">' +
+      '<div class="flex flex-wrap items-start justify-between gap-3">' +
+        '<div class="min-w-0">' +
+          '<div class="flex flex-wrap items-center gap-2.5"><h1 class="text-lg font-extrabold text-slate-800 leading-snug">' + esc(e.title) + '</h1>' + statusPill(e.status) +
+          (e.revision ? '<span class="text-[10px] font-semibold text-orange-600 bg-orange-50 border border-orange-200 rounded px-1.5 py-0.5">Revision ' + e.revision + '</span>' : '') + '</div>' +
+          '<div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-slate-500">' +
+            '<span class="inline-flex items-center gap-1.5"><i data-lucide="tag" class="w-3.5 h-3.5 text-slate-400"></i>' + e.category + '</span>' +
+            '<span class="inline-flex items-center gap-1.5"><i data-lucide="building-2" class="w-3.5 h-3.5 text-slate-400"></i>' + e.department + '</span>' +
+            '<span class="inline-flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400"></i>' + (v ? v.name : '—') + '</span>' +
+            '<span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i>' + fmtEventDate(e.date) + ' · ' + fmtTime12(e.startTime) + ' – ' + fmtTime12(e.endTime) + '</span>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="grid lg:grid-cols-3 gap-5 items-start">' +
+      '<div class="lg:col-span-2 space-y-5">' +
+        '<div class="bg-white border border-slate-200 rounded-lg shadow-card p-5">' +
+          '<div class="flex items-center justify-between mb-4"><span class="text-sm font-bold text-slate-800">Approval progress</span>' +
+          (tpl ? '<span class="text-[11px] font-semibold text-navy-600 bg-navy-50 border border-navy-200 rounded px-2 py-0.5">Route ' + tpl.id + '</span>' : '<span class="text-[11px] text-slate-400">Route not yet selected</span>') + '</div>' +
+          stepperHtml(e) + routeHistoryHtml +
+        '</div>' +
+        '<div class="bg-white border border-slate-200 rounded-lg shadow-card p-5">' +
+          '<div class="text-sm font-bold text-slate-800 mb-4">Event timeline</div>' + timelineHtml(e, u) +
+        '</div>' +
+        '<div class="bg-white border border-slate-200 rounded-lg shadow-card p-5">' +
+          '<div class="flex items-center gap-2 mb-4"><span class="text-sm font-bold text-slate-800">Remarks</span>' +
+          '<span class="text-[10px] text-slate-400 font-medium">shown according to your permissions</span></div>' + remarksHtml(e, u) +
+        '</div>' +
+      '</div>' +
+      '<div class="space-y-5">' +
+        actionsPanel(e, u) +
+        '<div class="bg-white border border-slate-200 rounded-lg shadow-card p-4">' +
+          '<div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Event information</div>' +
+          infoRow('Description', esc(e.description), 'file-text') +
+          infoRow('Organizing Faculty', fac.name + ' · ' + fac.designation, 'user') +
+          infoRow('Expected Participants', e.participants + ' attendees' + (v ? ' (venue capacity ' + v.capacity + ')' : ''), 'users') +
+          infoRow('Target Audience', esc(e.audience), 'target') +
+          infoRow('Venue', v ? v.name + ' — ' + v.location : '—', 'map-pin') +
+          (e.specialReq ? infoRow('Special Requirements', esc(e.specialReq), 'star') : '') +
+          (e.equipment ? infoRow('Equipment', esc(e.equipment), 'monitor') : '') +
+          (e.notes ? infoRow('Additional Notes', esc(e.notes), 'sticky-note') : '') +
+          ((e.attachments || []).length ? infoRow('Supporting Documents', e.attachments.map(a => '<span class="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 mr-1 mb-1"><i data-lucide="paperclip" class="w-3 h-3"></i>' + esc(a) + '</span>').join(''), 'folder') : '') +
+          infoRow('Submitted', fmtFull(e.createdAt), 'clock') +
+        '</div>' +
+      '</div>' +
+    '</div>');
+}
+/* ---------------- 11. CREATE / EDIT FORM ---------------- */
+
+let __attachments = [];
+
+function fieldWrap(label, inner, req, errId, hint) {
+  return '<div><label class="block text-xs font-semibold text-slate-600 mb-1.5">' + label +
+    (req ? ' <span class="text-rose-500">*</span>' : '') + '</label>' + inner +
+    (hint ? '<div class="text-[10px] text-slate-400 mt-1">' + hint + '</div>' : '') +
+    '<div id="' + errId + '" class="text-[11px] text-rose-600 mt-1 hidden"></div></div>';
+}
+const inputCls = 'w-full h-10 border border-slate-300 rounded-md px-3 text-[13px] bg-white';
+const areaCls  = 'w-full border border-slate-300 rounded-md px-3 py-2 text-[13px] bg-white resize-y';
+
+function formHtml(u, e) {
+  const editing = !!e;
+  if (editing && (e.status !== 'REVISION' || e.pendingWith !== u.id)) {
+    return '<div class="bg-white border border-slate-200 rounded-lg p-10 text-center text-sm text-slate-500">This event is not currently editable.</div>';
+  }
+  if (!editing && u.role !== 'faculty') {
+    return '<div class="bg-white border border-slate-200 rounded-lg p-10 text-center text-sm text-slate-500">Only faculty members can create event proposals.</div>';
+  }
+  __attachments = editing ? [...(e.attachments || [])] : [];
+  const g = (k, d) => editing ? (e[k] != null ? e[k] : d) : d;
+
+  let banner = '';
+  if (editing) {
+    const instr = [...e.remarks].reverse().find(r => (r.type === 'Revision' || r.type === 'Rejection') && canViewRemark(u, r, e));
+    banner = '<div class="bg-orange-50 border border-orange-200 rounded-lg px-4 py-3.5 mb-5">' +
+      '<div class="flex items-center gap-2 text-[13px] font-bold text-orange-800 mb-1"><i data-lucide="info" class="w-4 h-4"></i>Correction instructions</div>' +
+      (instr ? '<div class="text-xs text-orange-700 leading-relaxed">“' + esc(instr.content) + '” <span class="text-orange-500">— ' + U(instr.authorId).name + '</span></div>' : '') +
+      '<div class="text-[11px] text-orange-600/80 mt-1.5">Update the proposal below and resubmit it to your HOD. The previous approval history will be preserved.</div></div>';
+  }
+
+  const venueCards = VENUES.map(v =>
+    '<label class="flex items-start gap-2.5 border rounded-md p-3 cursor-pointer transition-colors has-[:checked]:border-navy-500 has-[:checked]:bg-navy-50/50 border-slate-200 hover:border-slate-300">' +
+      '<input type="radio" name="f-venue" value="' + v.id + '" ' + (g('venueId', '') === v.id ? 'checked' : '') + ' class="mt-0.5 accent-[#344f6e]">' +
+      '<span class="min-w-0"><span class="block text-[13px] font-semibold text-slate-700">' + v.name + '</span>' +
+      '<span class="block text-[11px] text-slate-400 mt-0.5">' + v.location + '</span>' +
+      '<span class="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 bg-slate-100 rounded px-1.5 py-0.5 mt-1.5"><i data-lucide="users" class="w-3 h-3"></i>Capacity ' + v.capacity + '</span></span></label>').join('');
+
+  const sect = (title, icon, inner) =>
+    '<div class="bg-white border border-slate-200 rounded-lg shadow-card"><div class="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100">' +
+    '<i data-lucide="' + icon + '" class="w-4 h-4 text-navy-600"></i><span class="text-sm font-bold text-slate-800">' + title + '</span></div>' +
+    '<div class="p-5">' + inner + '</div></div>';
+
+  return (
+    '<button onclick="uiBack()" class="btn inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-navy-700 mb-4"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>Back</button>' +
+    '<div class="max-w-3xl">' +
+    '<h1 class="text-lg font-extrabold text-slate-800 mb-1">' + (editing ? 'Edit & resubmit: ' + esc(e.title) : 'Create event proposal') + '</h1>' +
+    '<p class="text-[13px] text-slate-500 mb-5">' + (editing ? 'Revise the details requested, then resubmit to your HOD.' : 'Complete the sections below. Your proposal will be submitted to your HOD for departmental review.') + '</p>' +
+    banner +
+    '<div class="space-y-5">' +
+      sect('Basic information', 'file-text',
+        '<div class="grid sm:grid-cols-2 gap-4">' +
+          '<div class="sm:col-span-2">' + fieldWrap('Event Title', '<input id="f-title" class="' + inputCls + '" value="' + esc(g('title', '')) + '" placeholder="e.g. Annual Research Symposium">', true, 'err-title') + '</div>' +
+          '<div class="sm:col-span-2">' + fieldWrap('Event Description', '<textarea id="f-desc" rows="3" class="' + areaCls + '" placeholder="What is the event about, its objectives and format?">' + esc(g('description', '')) + '</textarea>', true, 'err-desc') + '</div>' +
+          fieldWrap('Category', '<select id="f-cat" class="' + inputCls + '"><option value="">Select category…</option>' + CATEGORIES.map(c => '<option ' + (g('category', '') === c ? 'selected' : '') + '>' + c + '</option>').join('') + '</select>', true, 'err-cat') +
+          fieldWrap('Organizing Department', '<input class="' + inputCls + ' bg-slate-50 text-slate-500" value="' + (editing ? e.department : u.dept) + '" disabled>', false, 'err-none1') +
+          fieldWrap('Organizing Faculty Member', '<input class="' + inputCls + ' bg-slate-50 text-slate-500" value="' + (editing ? U(e.facultyId).name : u.name) + '" disabled>', false, 'err-none2') +
+          fieldWrap('Event Date', '<input id="f-date" type="date" class="' + inputCls + '" value="' + g('date', '') + '">', true, 'err-date') +
+          fieldWrap('Start Time', '<input id="f-start" type="time" class="' + inputCls + '" value="' + g('startTime', '') + '">', true, 'err-start') +
+          fieldWrap('End Time', '<input id="f-end" type="time" class="' + inputCls + '" value="' + g('endTime', '') + '">', true, 'err-end') +
+          fieldWrap('Expected Participants', '<input id="f-part" type="number" min="1" class="' + inputCls + '" value="' + g('participants', '') + '" placeholder="e.g. 120">', true, 'err-part') +
+          fieldWrap('Target Audience', '<input id="f-aud" class="' + inputCls + '" value="' + esc(g('audience', '')) + '" placeholder="e.g. BS students, faculty, invited guests">', true, 'err-aud') +
+        '</div>') +
+      sect('Venue', 'map-pin',
+        '<div class="grid sm:grid-cols-2 gap-3">' + venueCards + '</div><div id="err-venue" class="text-[11px] text-rose-600 mt-2 hidden"></div>') +
+      sect('Additional information', 'list-plus',
+        '<div class="space-y-4">' +
+          fieldWrap('Special Requirements', '<textarea id="f-spec" rows="2" class="' + areaCls + '" placeholder="Seating plan, protocol, guest arrangements… (optional)">' + esc(g('specialReq', '')) + '</textarea>', false, 'err-spec') +
+          fieldWrap('Equipment Requirements', '<textarea id="f-equip" rows="2" class="' + areaCls + '" placeholder="Projector, microphones, lab PCs… (optional)">' + esc(g('equipment', '')) + '</textarea>', false, 'err-equip') +
+          fieldWrap('Additional Notes', '<textarea id="f-notes" rows="2" class="' + areaCls + '" placeholder="Anything else the approvers should know (optional)">' + esc(g('notes', '')) + '</textarea>', false, 'err-notes') +
+          '<div><label class="block text-xs font-semibold text-slate-600 mb-1.5">Supporting Documents</label>' +
+            '<label class="flex items-center gap-2 border border-dashed border-slate-300 rounded-md px-3 py-2.5 cursor-pointer hover:border-navy-400 text-xs text-slate-500">' +
+            '<i data-lucide="paperclip" class="w-4 h-4"></i>Attach files (simulated upload)<input type="file" multiple class="hidden" onchange="attachFiles(this)"></label>' +
+            '<div id="attach-list" class="flex flex-wrap gap-1.5 mt-2">' + attachChips() + '</div></div>' +
+          (editing ? fieldWrap('Note to HOD (optional)', '<textarea id="f-note-hod" rows="2" class="' + areaCls + '" placeholder="Summarize what you changed…"></textarea>', false, 'err-noteh') : '') +
+        '</div>') +
+      '<div class="flex items-center justify-end gap-3 pb-8">' +
+        '<button onclick="uiBack()" class="btn h-10 px-4 rounded-md border border-slate-300 text-[13px] font-semibold text-slate-600 bg-white hover:bg-slate-50">Cancel</button>' +
+        '<button id="f-submit" onclick="submitForm(' + (editing ? "'" + e.id + "'" : 'null') + ', this)" class="btn h-10 px-5 rounded-md bg-navy-800 hover:bg-navy-700 text-white text-[13px] font-semibold inline-flex items-center gap-2">' +
+        '<i data-lucide="' + (editing ? 'refresh-ccw' : 'send') + '" class="w-4 h-4"></i>' + (editing ? 'Resubmit to HOD' : 'Submit to HOD') + '</button>' +
+      '</div>' +
+    '</div></div>');
+}
+
+function attachChips() {
+  return __attachments.map((a, i) =>
+    '<span class="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-[11px] text-slate-600">' +
+    '<i data-lucide="file" class="w-3 h-3"></i>' + esc(a) +
+    '<button onclick="removeAttach(' + i + ')" class="text-slate-400 hover:text-rose-500"><i data-lucide="x" class="w-3 h-3"></i></button></span>').join('');
+}
+window.attachFiles = inp => {
+  for (const f of inp.files) if (!__attachments.includes(f.name)) __attachments.push(f.name);
+  document.getElementById('attach-list').innerHTML = attachChips(); refreshIcons();
+};
+window.removeAttach = i => {
+  __attachments.splice(i, 1);
+  document.getElementById('attach-list').innerHTML = attachChips(); refreshIcons();
+};
+
+function setErr(id, msg) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (msg) { el.textContent = msg; el.classList.remove('hidden'); }
+  else el.classList.add('hidden');
+}
+const val = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+
+window.submitForm = (editId, btn) => {
+  const data = {
+    title: val('f-title').trim(), description: val('f-desc').trim(), category: val('f-cat'),
+    date: val('f-date'), startTime: val('f-start'), endTime: val('f-end'),
+    participants: parseInt(val('f-part'), 10), audience: val('f-aud').trim(),
+    venueId: (document.querySelector('input[name="f-venue"]:checked') || {}).value || '',
+    specialReq: val('f-spec').trim(), equipment: val('f-equip').trim(), notes: val('f-notes').trim(),
+    attachments: [...__attachments]
+  };
+  let ok = true;
+  const req = (cond, id, msg) => { setErr(id, cond ? '' : msg); if (!cond) ok = false; };
+  req(!!data.title, 'err-title', 'Event title is required.');
+  req(!!data.description, 'err-desc', 'A description is required.');
+  req(!!data.category, 'err-cat', 'Please select a category.');
+  req(!!data.date, 'err-date', 'Event date is required.');
+  if (data.date) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    req(new Date(data.date + 'T00:00:00') >= today, 'err-date', 'Event date cannot be in the past.');
+  }
+  req(!!data.startTime, 'err-start', 'Start time is required.');
+  req(!!data.endTime, 'err-end', 'End time is required.');
+  if (data.startTime && data.endTime) req(data.endTime > data.startTime, 'err-end', 'End time must be after the start time.');
+  req(Number.isFinite(data.participants) && data.participants > 0, 'err-part', 'Enter a valid participant count.');
+  req(!!data.audience, 'err-aud', 'Target audience is required.');
+  req(!!data.venueId, 'err-venue', 'Venue selection is mandatory — please choose one of the university venues.');
+  if (data.venueId && Number.isFinite(data.participants)) {
+    const v = venueOf(data.venueId);
+    if (data.participants > v.capacity) { setErr('err-part', 'Exceeds ' + v.name + ' capacity (' + v.capacity + '). Choose a larger venue or reduce the count.'); ok = false; }
+  }
+  if (!ok) { showToast('Please fix the highlighted fields.', 'error'); return; }
+
+  if (btn) btn.disabled = true;
+  setTimeout(() => {
+    try {
+      if (editId) {
+        const e = getEvent(editId);
+        resubmitEvent(e, cur(), data, val('f-note-hod'));
+        saveState(); ui.view = 'detail'; ui.eventId = e.id; render();
+        showToast('Revised proposal resubmitted to the HOD.', 'success');
+      } else {
+        const e = createEvent(data, cur());
+        submitEvent(e, cur());
+        saveState(); ui.view = 'detail'; ui.eventId = e.id; render();
+        showToast('Event submitted to the HOD for review.', 'success');
+      }
+    } catch (err) { if (btn) btn.disabled = false; showToast(err.message, 'error'); }
+  }, 350);
+};
+
+/* ---------------- 12. MODALS ---------------- */
+
+function openModal(inner, width) {
+  document.getElementById('modal-root').innerHTML =
+    '<div class="fixed inset-0 z-[60] flex items-center justify-center p-4">' +
+      '<div class="absolute inset-0 bg-navy-950/50" onclick="closeModal()"></div>' +
+      '<div class="relative bg-white rounded-xl shadow-pop w-full ' + (width || 'max-w-lg') + ' fade-in max-h-[92vh] overflow-y-auto">' + inner + '</div></div>';
+  refreshIcons();
+}
+window.closeModal = () => { document.getElementById('modal-root').innerHTML = ''; };
+
+function modalHeader(title, sub) {
+  return '<div class="flex items-start justify-between px-5 pt-5 pb-3">' +
+    '<div><div class="text-[15px] font-bold text-slate-800">' + title + '</div>' +
+    (sub ? '<div class="text-xs text-slate-500 mt-0.5">' + sub + '</div>' : '') + '</div>' +
+    '<button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button></div>';
+}
+
+function scopeSelect(id, def, allowed) {
+  const keys = allowed || Object.keys(SCOPES);
+  return '<select id="' + id + '" class="' + inputCls + '">' +
+    keys.map(k => '<option value="' + k + '" ' + (k === def ? 'selected' : '') + '>' + SCOPES[k] + '</option>').join('') + '</select>';
+}
+
+/* Approve / Reject decision modal */
+window.actDecision = (evId, kind) => {
+  const e = getEvent(evId);
+  const isApprove = kind === 'approve';
+  const isHodReject = !isApprove && e.status === 'PENDING_HOD';
+  const prev = !isApprove && !isHodReject && e.route ? U(e.route[e.currentIndex - 1]) : null;
+  openModal(
+    modalHeader(isApprove ? 'Approve event' : (isHodReject ? 'Reject / request revision' : 'Reject event'), esc(e.title)) +
+    '<div class="px-5 pb-5 space-y-4">' +
+      (!isApprove && prev ?
+        '<div class="bg-rose-50 border border-rose-200 rounded-md px-3 py-2.5 text-xs text-rose-700 flex gap-2"><i data-lucide="corner-up-left" class="w-4 h-4 shrink-0 mt-0.5"></i>' +
+        '<span>Per the reverse-workflow policy, this event will be <b>returned to ' + prev.name + ' (' + ROLE_LABEL[prev.role] + ')</b> — the previous approver in its route — who will review your reason and decide the next action.</span></div>' : '') +
+      (isHodReject ?
+        '<div class="bg-orange-50 border border-orange-200 rounded-md px-3 py-2.5 text-xs text-orange-700 flex gap-2"><i data-lucide="undo-2" class="w-4 h-4 shrink-0 mt-0.5"></i>' +
+        '<span>The proposal will be returned to <b>' + U(e.facultyId).name + '</b> with your reason so they can revise and resubmit.</span></div>' : '') +
+      '<div><label class="block text-xs font-semibold text-slate-600 mb-1.5">' + (isApprove ? 'Remarks (optional)' : 'Reason') + (isApprove ? '' : ' <span class="text-rose-500">*</span>') + '</label>' +
+        '<textarea id="m-remark" rows="3" class="' + areaCls + '" placeholder="' + (isApprove ? 'Add remarks for the record…' : 'State the reason for rejection — this is mandatory and will be recorded in the timeline.') + '"></textarea>' +
+        '<div id="m-err" class="text-[11px] text-rose-600 mt-1 hidden"></div></div>' +
+      (!isHodReject ? '<div><label class="block text-xs font-semibold text-slate-600 mb-1.5">Remark visibility</label>' +
+        scopeSelect('m-scope', isApprove ? 'chain' : 'prev', isApprove ? ['chain','next','hod','private'] : ['prev','chain','hod']) +
+        (!isApprove ? '<div class="text-[10px] text-slate-400 mt-1">The previous approver always receives the rejection reason.</div>' : '') + '</div>' : '') +
+      '<div class="flex justify-end gap-2.5 pt-1">' +
+        '<button onclick="closeModal()" class="btn h-9 px-4 rounded-md border border-slate-300 text-xs font-semibold text-slate-600">Cancel</button>' +
+        '<button onclick="confirmDecision(\'' + evId + '\',\'' + kind + '\', this)" class="btn h-9 px-4 rounded-md text-xs font-semibold text-white ' + (isApprove ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700') + '">' +
+        (isApprove ? (e.status === 'IN_PROGRESS' && e.currentIndex >= e.route.length - 1 ? 'Confirm final approval' : 'Confirm approval') : 'Confirm rejection') + '</button></div>' +
+    '</div>');
+};
+
+window.confirmDecision = (evId, kind, btn) => {
+  const e = getEvent(evId);
+  const remark = val('m-remark');
+  const scopeEl = document.getElementById('m-scope');
+  const scope = scopeEl ? scopeEl.value : null;
+  if (kind === 'reject' && !remark.trim()) { setErr('m-err', 'A rejection reason is mandatory.'); return; }
+  btn.disabled = true;
+  setTimeout(() => {
+    try {
+      if (kind === 'approve') { approveEvent(e, cur(), remark, scope); showToast(e.status === 'APPROVED' ? 'Final approval recorded — event is officially approved.' : 'Approved and forwarded to ' + getNextApprover(e).name + '.', 'success'); }
+      else { rejectEvent(e, cur(), remark, scope); showToast(e.status === 'REVISION' ? 'Returned to faculty for revision.' : 'Rejected and returned to ' + getNextApprover(e).name + '.', 'success'); }
+      saveState(); closeModal(); render();
+    } catch (err) { btn.disabled = false; showToast(err.message, 'error'); }
+  }, 300);
+};
+
+/* Route selection modal (HOD) */
+let __routeSel = null, __routeCtx = null;
+
+function routeCard(tpl, selected) {
+  const names = tpl.roles.map(r => userByRole(r));
+  return '<button onclick="selRoute(\'' + tpl.id + '\')" class="btn w-full text-left border rounded-lg p-3.5 ' +
+    (selected ? 'border-navy-500 bg-navy-50/60 ring-2 ring-navy-200' : 'border-slate-200 hover:border-slate-300 bg-white') + '">' +
+    '<div class="flex items-center justify-between mb-2"><span class="text-xs font-bold text-slate-700">Route ' + tpl.id + '</span>' +
+    (selected ? '<span class="text-[10px] font-bold text-navy-700 bg-navy-100 rounded px-1.5 py-0.5">SELECTED</span>' : '') + '</div>' +
+    '<div class="flex items-center gap-1 flex-wrap">' +
+    names.map((u, i) =>
+      '<span class="inline-flex items-center gap-1 text-[10px] font-semibold ' + (selected ? 'text-navy-700 bg-white border-navy-200' : 'text-slate-600 bg-slate-50 border-slate-200') + ' border rounded px-1.5 py-1"><i data-lucide="' + ROLE_ICON[u.role] + '" class="w-3 h-3"></i>' + ROLE_LABEL[u.role] + '</span>' +
+      (i < names.length - 1 ? '<i data-lucide="chevron-right" class="w-3 h-3 text-slate-300"></i>' : '')).join('') +
+    '</div></button>';
+}
+
+function routePreview() {
+  if (!__routeSel) return '<div class="text-xs text-slate-400 text-center py-3">Select a route above to preview the full approval sequence.</div>';
+  const tpl = tplOf(__routeSel);
+  const users = tpl.roles.map(r => userByRole(r));
+  return '<div class="space-y-2">' + users.map((u, i) =>
+    '<div class="flex items-center gap-3 ' + (i === 1 ? 'bg-amber-50 border border-amber-200' : 'bg-slate-50 border border-slate-100') + ' rounded-md px-3 py-2">' +
+      '<span class="w-5 h-5 rounded-full bg-navy-800 text-white text-[10px] font-bold flex items-center justify-center shrink-0">' + (i + 1) + '</span>' +
+      avatar(u, 'w-7 h-7 text-[10px]') +
+      '<div class="min-w-0"><div class="text-xs font-semibold text-slate-700">' + u.name + '</div><div class="text-[10px] text-slate-400">' + u.designation + '</div></div>' +
+      (i === 0 ? '<span class="ml-auto text-[10px] font-semibold text-slate-400">You</span>' : '') +
+      (i === 1 ? '<span class="ml-auto text-[10px] font-bold text-amber-700 bg-amber-100 rounded px-1.5 py-0.5">RECEIVES NEXT</span>' : '') +
+      (i === users.length - 1 ? '<span class="ml-auto text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">FINAL AUTHORITY</span>' : '') +
+    '</div>').join('') + '</div>';
+}
+
+function openRouteModal(evId, mode) {
+  const e = getEvent(evId);
+  __routeCtx = { evId, mode };
+  __routeSel = mode === 'change' ? null : (e.routeTemplateId || null);
+  renderRouteModal();
+}
+function renderRouteModal() {
+  const e = getEvent(__routeCtx.evId);
+  const changing = __routeCtx.mode === 'change';
+  openModal(
+    modalHeader(changing ? 'Select a different approval route' : 'Approve & select approval route', esc(e.title)) +
+    '<div class="px-5 pb-5 space-y-4">' +
+      (changing ? '<div class="bg-violet-50 border border-violet-200 rounded-md px-3 py-2.5 text-xs text-violet-700 flex gap-2"><i data-lucide="shuffle" class="w-4 h-4 shrink-0 mt-0.5"></i><span>The current route (<b>Route ' + e.routeTemplateId + '</b>) and all previous workflow history will be preserved as an earlier attempt.</span></div>' : '') +
+      (e.revision > 0 && !changing ? '<div class="bg-sky-50 border border-sky-200 rounded-md px-3 py-2.5 text-xs text-sky-700 flex gap-2"><i data-lucide="refresh-ccw" class="w-4 h-4 shrink-0 mt-0.5"></i><span>This is a resubmitted proposal (revision ' + e.revision + '). You may retain the previously selected route or choose a new one.</span></div>' : '') +
+      '<div><div class="text-xs font-semibold text-slate-600 mb-2">Available approval routes</div>' +
+        '<div id="route-cards" class="grid sm:grid-cols-2 gap-2.5">' + ROUTE_TEMPLATES.map(t => routeCard(t, __routeSel === t.id)).join('') + '</div></div>' +
+      '<div><div class="text-xs font-semibold text-slate-600 mb-2">Approval sequence preview</div><div id="route-preview">' + routePreview() + '</div></div>' +
+      '<div><label class="block text-xs font-semibold text-slate-600 mb-1.5">Forwarding remarks</label>' +
+        '<textarea id="m-fwd-remark" rows="2" class="' + areaCls + '" placeholder="Remarks for the next approver… (recommended)"></textarea></div>' +
+      '<div><label class="block text-xs font-semibold text-slate-600 mb-1.5">Remark visibility</label>' + scopeSelect('m-fwd-scope', 'next', ['next','chain','private']) + '</div>' +
+      '<div class="flex justify-end gap-2.5 pt-1">' +
+        '<button onclick="closeModal()" class="btn h-9 px-4 rounded-md border border-slate-300 text-xs font-semibold text-slate-600">Cancel</button>' +
+        '<button id="route-confirm" onclick="confirmRoute(this)" ' + (__routeSel ? '' : 'disabled') + ' class="btn h-9 px-4 rounded-md bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"><i data-lucide="send" class="w-3.5 h-3.5"></i>' + (changing ? 'Confirm new route & forward' : 'Confirm route & forward') + '</button></div>' +
+    '</div>', 'max-w-2xl');
+}
+window.selRoute = id => { __routeSel = id; renderRouteModal(); };
+window.confirmRoute = btn => {
+  if (!__routeSel) return;
+  const e = getEvent(__routeCtx.evId);
+  btn.disabled = true;
+  setTimeout(() => {
+    try {
+      forwardEvent(e, cur(), __routeSel, val('m-fwd-remark'), val('m-fwd-scope'));
+      saveState(); closeModal(); render();
+      showToast('Forwarded to ' + getNextApprover(e).name + ' via Route ' + __routeSel + '.', 'success');
+    } catch (err) { btn.disabled = false; showToast(err.message, 'error'); }
+  }, 300);
+};
+window.actHodApprove = evId => openRouteModal(evId, 'forward');
+window.actChangeRoute = evId => openRouteModal(evId, 'change');
+
+/* Return to faculty (Option A) */
+window.actReturnFaculty = evId => {
+  const e = getEvent(evId);
+  const rej = e.returnInfo ? e.remarks.find(r => r.id === e.returnInfo.remarkId) : null;
+  const by = e.returnInfo ? U(e.returnInfo.byId) : null;
+  openModal(
+    modalHeader('Return to faculty for corrections', esc(e.title)) +
+    '<div class="px-5 pb-5 space-y-4">' +
+      (rej && by ? '<div class="bg-rose-50 border border-rose-200 rounded-md px-3 py-2.5"><div class="text-[11px] font-bold text-rose-700 mb-1">Rejection reason from ' + by.name + ' (' + ROLE_LABEL[by.role] + ') — will be shared with the faculty member</div><div class="text-xs text-rose-700/90 leading-relaxed">“' + esc(rej.content) + '”</div></div>' : '') +
+      '<div><label class="block text-xs font-semibold text-slate-600 mb-1.5">Correction instructions <span class="text-rose-500">*</span></label>' +
+        '<textarea id="m-instr" rows="3" class="' + areaCls + '" placeholder="Tell ' + esc(U(e.facultyId).name) + ' exactly what to change before resubmitting…"></textarea>' +
+        '<div id="m-err" class="text-[11px] text-rose-600 mt-1 hidden"></div></div>' +
+      '<div class="flex justify-end gap-2.5 pt-1">' +
+        '<button onclick="closeModal()" class="btn h-9 px-4 rounded-md border border-slate-300 text-xs font-semibold text-slate-600">Cancel</button>' +
+        '<button onclick="confirmReturnFaculty(\'' + evId + '\', this)" class="btn h-9 px-4 rounded-md bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold">Return to faculty</button></div>' +
+    '</div>');
+};
+window.confirmReturnFaculty = (evId, btn) => {
+  const instr = val('m-instr');
+  if (!instr.trim()) { setErr('m-err', 'Correction instructions are required.'); return; }
+  btn.disabled = true;
+  setTimeout(() => {
+    try {
+      const e = getEvent(evId);
+      returnToFaculty(e, cur(), instr);
+      saveState(); closeModal(); render();
+      showToast('Returned to ' + U(e.facultyId).name + ' for corrections.', 'success');
+    } catch (err) { btn.disabled = false; showToast(err.message, 'error'); }
+  }, 300);
+};
+
+/* Review & resubmit upward (Option B) */
+window.actResubmitUp = evId => {
+  const e = getEvent(evId);
+  const target = U(e.route[e.returnInfo.atIndex]);
+  const rej = e.remarks.find(r => r.id === e.returnInfo.remarkId);
+  openModal(
+    modalHeader('Review & resubmit to ' + target.name, esc(e.title)) +
+    '<div class="px-5 pb-5 space-y-4">' +
+      (rej ? '<div class="bg-rose-50 border border-rose-200 rounded-md px-3 py-2.5"><div class="text-[11px] font-bold text-rose-700 mb-1">Concern raised</div><div class="text-xs text-rose-700/90 leading-relaxed">“' + esc(rej.content) + '”</div></div>' : '') +
+      '<div class="text-xs text-slate-500">If you believe the event can proceed without faculty modifications, add your remarks addressing the concern and resubmit it to the ' + ROLE_LABEL[target.role] + '.</div>' +
+      '<div><label class="block text-xs font-semibold text-slate-600 mb-1.5">Your remarks <span class="text-rose-500">*</span></label>' +
+        '<textarea id="m-up-remark" rows="3" class="' + areaCls + '" placeholder="Explain how the concern is addressed or why the event can proceed as proposed…"></textarea>' +
+        '<div id="m-err" class="text-[11px] text-rose-600 mt-1 hidden"></div></div>' +
+      '<div class="flex justify-end gap-2.5 pt-1">' +
+        '<button onclick="closeModal()" class="btn h-9 px-4 rounded-md border border-slate-300 text-xs font-semibold text-slate-600">Cancel</button>' +
+        '<button onclick="confirmResubmitUp(\'' + evId + '\', this)" class="btn h-9 px-4 rounded-md bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold">Resubmit to ' + ROLE_LABEL[target.role] + '</button></div>' +
+    '</div>');
+};
+window.confirmResubmitUp = (evId, btn) => {
+  const remark = val('m-up-remark');
+  if (!remark.trim()) { setErr('m-err', 'Remarks addressing the concerns are required.'); return; }
+  btn.disabled = true;
+  setTimeout(() => {
+    try {
+      const e = getEvent(evId);
+      resubmitToAuthority(e, cur(), remark);
+      saveState(); closeModal(); render();
+      showToast('Resubmitted to ' + getNextApprover(e).name + '.', 'success');
+    } catch (err) { btn.disabled = false; showToast(err.message, 'error'); }
+  }, 300);
+};
+
+/* ---------------- 13. NAVIGATION, TOASTS & GLOBAL HANDLERS ---------------- */
+
+window.uiNav = v => {
+  ui.notifOpen = ui.userMenu = ui.sideOpen = false;
+  if (v === 'pending') { ui.view = 'events'; ui.listMode = 'pending'; }
+  else { ui.view = v; if (v === 'events') ui.listMode = 'all'; }
+  if (v !== 'events' && v !== 'pending') ui.search = '';
+  render();
+};
+window.uiOpenEvent = id => { if (ui.view !== 'detail') ui.back = ui.view === 'events' ? 'events' : (ui.view === 'calendar' ? 'calendar' : 'dashboard'); closeModal(); ui.view = 'detail'; ui.eventId = id; ui.notifOpen = ui.userMenu = false; render(); };
+window.uiEdit = id => { ui.view = 'edit'; ui.editId = id; render(); };
+window.uiBack = () => { ui.view = ui.view === 'detail' ? (ui.back || 'events') : 'dashboard'; if (ui.view === 'events' && !ui.listMode) ui.listMode = 'all'; render(); };
+window.toggleSide = () => { ui.sideOpen = !ui.sideOpen; render(); };
+window.toggleNotif = () => { ui.notifOpen = !ui.notifOpen; ui.userMenu = false; render(); };
+window.toggleUserMenu = () => { ui.userMenu = !ui.userMenu; ui.notifOpen = false; render(); };
+
+window.fltSearch = v => { ui.search = v; refreshTable(); };
+window.fltStatus = v => { ui.statusFilter = v; refreshTable(); };
+window.fltCat = v => { ui.catFilter = v; refreshTable(); };
+window.fltSort = v => { ui.sortBy = v; refreshTable(); };
+window.globalSearchKey = ev2 => {
+  if (ev2.key === 'Enter') { ui.search = ev2.target.value; ui.view = 'events'; ui.listMode = 'all'; render(); }
+};
+
+window.openNotif = id => {
+  const n = state.notifications.find(x => x.id === id);
+  if (n) { n.read = true; saveState(); }
+  ui.notifOpen = false;
+  if (n && getEvent(n.eventId)) uiOpenEvent(n.eventId); else render();
+};
+window.markAllRead = () => {
+  state.notifications.forEach(n => { if (n.userId === state.currentUserId) n.read = true; });
+  saveState(); render();
+};
+
+window.switchUser = id => {
+  state.currentUserId = id;
+  ui = { ...ui, view:'dashboard', eventId:null, editId:null, listMode:'all', search:'', statusFilter:'ALL', catFilter:'ALL', notifOpen:false, userMenu:false, sideOpen:false };
+  saveState(); render();
+  showToast('Signed in as ' + U(id).name + ' (' + ROLE_LABEL[U(id).role] + ')', 'info');
+};
+window.logout = () => { state.currentUserId = null; saveState(); render(); };
+window.resetDemo = () => {
+  const who = state.currentUserId;
+  localStorage.removeItem(LS_KEY);
+  seedState();
+  state.currentUserId = who;
+  saveState(); ui.view = 'dashboard'; render();
+  showToast('Demo data has been reset.', 'info');
+};
+
+function showToast(msg, type) {
+  const root = document.getElementById('toast-root');
+  const id = uid('toast');
+  const meta = {
+    success: { icon:'check-circle-2', cls:'border-emerald-200 bg-white', ic:'text-emerald-500' },
+    error:   { icon:'alert-triangle', cls:'border-rose-200 bg-white',    ic:'text-rose-500' },
+    info:    { icon:'info',           cls:'border-slate-200 bg-white',   ic:'text-navy-500' }
+  }[type || 'info'];
+  const el = document.createElement('div');
+  el.id = id;
+  el.className = 'toast-in flex items-center gap-2.5 border rounded-lg shadow-pop px-4 py-3 max-w-sm ' + meta.cls;
+  el.innerHTML = '<i data-lucide="' + meta.icon + '" class="w-4 h-4 shrink-0 ' + meta.ic + '"></i><span class="text-xs font-medium text-slate-700">' + esc(msg) + '</span>';
+  root.appendChild(el);
+  refreshIcons();
+  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 320); }, 3400);
+}
+
+/* ---------------- 15. CALENDAR ----------------
+   Calendar visibility rule (centralized in onCalendar):
+   • CONFIRMED — the event is fully APPROVED and the user is part of it
+     (organizing faculty, the department HOD, or an authority on its route).
+   • AWAITING YOUR REVIEW — the event is currently pending with this user for
+     approval (Pending HOD / In approval chain).
+   Rejected, returned, under-revision, not-yet-reached and unrelated events
+   never appear. */
+
+const pad2 = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+const parseYmd = s => { const p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
+const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
+const startOfWeek = d => addDays(d, -((d.getDay() + 6) % 7)); // Monday-first
+const toMins = t => { const p = (t || '0:0').split(':'); return (+p[0]) * 60 + (+p[1]); };
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const MON_S = MONTHS.map(m => m.slice(0, 3));
+const WD = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+function onCalendar(u, e) {
+  if (e.status === 'APPROVED') {
+    return u.id === e.facultyId || (u.role === 'hod' && u.dept === e.department) || (e.route || []).includes(u.id);
+  }
+  return (e.status === 'PENDING_HOD' || e.status === 'IN_PROGRESS') && e.pendingWith === u.id;
+}
+
+function calAll(u) {
+  return state.events.filter(e => onCalendar(u, e))
+    .map(e => ({ e, kind: e.status === 'APPROVED' ? 'confirmed' : 'pending' }))
+    .sort((a, b) => (a.e.date + a.e.startTime).localeCompare(b.e.date + b.e.startTime));
+}
+function calItems(u) { return calAll(u).filter(it => ui.cal.show[it.kind]); }
+function groupByDate(items) { const g = {}; items.forEach(it => (g[it.e.date] = g[it.e.date] || []).push(it)); return g; }
+
+const CAL = {
+  confirmed: { chip:'bg-teal-700 text-white hover:bg-teal-800', block:'bg-teal-700 text-white border border-teal-800/30 hover:bg-teal-800', dot:'bg-teal-600', soft:'bg-teal-50 text-teal-800 border-teal-200', label:'Confirmed', icon:'badge-check' },
+  pending:   { chip:'cal-tentative bg-white text-amber-900 border border-dashed border-amber-500 hover:bg-amber-50', block:'cal-tentative bg-white text-amber-900 border border-dashed border-amber-500 hover:bg-amber-50', dot:'bg-amber-500', soft:'bg-amber-50 text-amber-800 border-amber-200', label:'Awaiting your review', icon:'clock' }
+};
+
+function calTitle() {
+  const c = parseYmd(ui.cal.cursor);
+  if (ui.cal.view === 'week') {
+    const a = startOfWeek(c), b = addDays(a, 6);
+    return a.getMonth() === b.getMonth()
+      ? a.getDate() + ' – ' + b.getDate() + ' ' + MON_S[a.getMonth()] + ' ' + a.getFullYear()
+      : a.getDate() + ' ' + MON_S[a.getMonth()] + ' – ' + b.getDate() + ' ' + MON_S[b.getMonth()] + ' ' + b.getFullYear();
+  }
+  return MONTHS[c.getMonth()] + ' ' + c.getFullYear();
+}
+
+/* ----- Month view ----- */
+function calMonth(items) {
+  const c = parseYmd(ui.cal.cursor);
+  const first = new Date(c.getFullYear(), c.getMonth(), 1);
+  const gridStart = startOfWeek(first);
+  const dim = new Date(c.getFullYear(), c.getMonth() + 1, 0).getDate();
+  const weeks = Math.ceil((((first.getDay() + 6) % 7) + dim) / 7);
+  const by = groupByDate(items);
+  const todayS = ymd(new Date());
+  let cells = '';
+  for (let i = 0; i < weeks * 7; i++) {
+    const d = addDays(gridStart, i), ds = ymd(d), inM = d.getMonth() === c.getMonth();
+    const list = by[ds] || [], shown = list.slice(0, 3), past = ds < todayS;
+    cells += '<div class="min-h-[118px] border-r border-b border-slate-100 p-1.5 ' + (inM ? 'bg-white' : 'bg-slate-50/70') + ((i % 7) === 6 ? ' border-r-0' : '') + '">' +
+      '<div class="flex justify-center mb-1"><button onclick="calGoDay(\'' + ds + '\')" class="h-6 min-w-[24px] px-1 rounded-full text-[11px] font-semibold ' +
+        (ds === todayS ? 'bg-navy-800 text-white' : (inM ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-400 hover:bg-slate-100')) + '">' +
+        (d.getDate() === 1 ? MON_S[d.getMonth()] + ' 1' : d.getDate()) + '</button></div>' +
+      '<div class="space-y-1">' + shown.map(it =>
+        '<button onclick="calOpen(\'' + it.e.id + '\')" title="' + esc(it.e.title) + '" class="w-full text-left truncate text-[11px] leading-tight px-1.5 py-1 rounded ' + CAL[it.kind].chip + (past ? ' opacity-60' : '') + '">' +
+        '<span class="font-semibold">' + fmtTime12(it.e.startTime).replace(':00', '') + '</span> ' + esc(it.e.title) + '</button>').join('') +
+      (list.length > 3 ? '<button onclick="calGoDay(\'' + ds + '\')" class="w-full text-left text-[11px] font-semibold text-slate-500 hover:text-navy-700 px-1.5">+' + (list.length - 3) + ' more</button>' : '') +
+      '</div></div>';
+  }
+  return '<div class="overflow-x-auto"><div class="min-w-[720px]">' +
+    '<div class="grid grid-cols-7 border-b border-slate-200">' + WD.map(w => '<div class="py-2 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400">' + w + '</div>').join('') + '</div>' +
+    '<div class="grid grid-cols-7">' + cells + '</div></div></div>';
+}
+
+/* ----- Week view (time grid) ----- */
+function calWeek(items) {
+  const ws = startOfWeek(parseYmd(ui.cal.cursor));
+  const H0 = 7, H1 = 21, PX = 52;
+  const by = groupByDate(items);
+  const todayS = ymd(new Date());
+  const days = [...Array(7)].map((_, i) => addDays(ws, i));
+
+  const head = '<div class="grid border-b border-slate-200" style="grid-template-columns:60px repeat(7,minmax(0,1fr))"><div></div>' +
+    days.map(d => { const ds = ymd(d), t = ds === todayS; return '<div class="py-2 text-center border-l border-slate-100">' +
+      '<div class="text-[10px] font-bold uppercase tracking-wider ' + (t ? 'text-navy-700' : 'text-slate-400') + '">' + WD[(d.getDay() + 6) % 7] + '</div>' +
+      '<div class="mt-0.5 inline-flex items-center justify-center w-8 h-8 rounded-full text-[15px] font-semibold ' + (t ? 'bg-navy-800 text-white' : 'text-slate-700') + '">' + d.getDate() + '</div></div>'; }).join('') + '</div>';
+
+  const gutter = '<div class="relative" style="height:' + ((H1 - H0) * PX) + 'px">' +
+    [...Array(H1 - H0)].map((_, i) => '<div class="absolute right-2 text-[10px] text-slate-400 -translate-y-1/2" style="top:' + (i * PX) + 'px">' + (i === 0 ? '' : fmtTime12(pad2(H0 + i) + ':00').replace(':00', '')) + '</div>').join('') + '</div>';
+
+  const cols = days.map(d => {
+    const ds = ymd(d);
+    const list = (by[ds] || []).map(it => ({ ...it, s: Math.max(toMins(it.e.startTime), H0 * 60), en: Math.min(Math.max(toMins(it.e.endTime), toMins(it.e.startTime) + 30), H1 * 60) }));
+    const lanes = [];
+    list.forEach(it => { let li = lanes.findIndex(end => end <= it.s); if (li < 0) { li = lanes.length; lanes.push(0); } lanes[li] = it.en; it.lane = li; });
+    const n = Math.max(1, lanes.length);
+    const blocks = list.map(it => {
+      const top = (it.s - H0 * 60) / 60 * PX, h = Math.max(26, (it.en - it.s) / 60 * PX - 3);
+      const v = venueOf(it.e.venueId);
+      return '<button onclick="calOpen(\'' + it.e.id + '\')" class="absolute text-left rounded-md px-2 py-1 overflow-hidden shadow-sm ' + CAL[it.kind].block + (ds < todayS ? ' opacity-60' : '') + '" ' +
+        'style="top:' + (top + 1) + 'px;height:' + h + 'px;left:calc(' + (it.lane / n * 100) + '% + 2px);width:calc(' + (100 / n) + '% - 4px)">' +
+        '<div class="text-[11px] font-semibold leading-tight truncate">' + (it.kind === 'pending' ? '<i data-lucide="clock" class="w-3 h-3 inline -mt-0.5 mr-0.5"></i>' : '') + esc(it.e.title) + '</div>' +
+        '<div class="text-[10px] leading-tight opacity-85 truncate">' + fmtTime12(it.e.startTime) + ' – ' + fmtTime12(it.e.endTime) + '</div>' +
+        (h > 58 ? '<div class="text-[10px] leading-tight opacity-75 truncate mt-0.5">' + (v ? v.name : '') + '</div>' : '') + '</button>';
+    }).join('');
+    let nowLine = '';
+    if (ds === todayS) {
+      const nm = new Date().getHours() * 60 + new Date().getMinutes();
+      if (nm >= H0 * 60 && nm <= H1 * 60) nowLine = '<div class="absolute left-0 right-0 z-10 pointer-events-none" style="top:' + ((nm - H0 * 60) / 60 * PX) + 'px"><div class="h-0.5 bg-rose-500"></div><div class="absolute -left-1 -top-1 w-2.5 h-2.5 rounded-full bg-rose-500"></div></div>';
+    }
+    return '<div class="relative border-l border-slate-100 ' + (ds === todayS ? 'bg-navy-50/30' : '') + '" style="height:' + ((H1 - H0) * PX) + 'px;background-image:repeating-linear-gradient(to bottom,transparent 0 ' + (PX - 1) + 'px,#eef1f5 ' + (PX - 1) + 'px ' + PX + 'px)">' + blocks + nowLine + '</div>';
+  }).join('');
+
+  return '<div class="overflow-x-auto"><div class="min-w-[760px]">' + head +
+    '<div class="max-h-[600px] overflow-y-auto"><div class="grid pt-2" style="grid-template-columns:60px repeat(7,minmax(0,1fr))">' + gutter + cols + '</div></div></div></div>';
+}
+
+/* ----- Schedule (agenda) view ----- */
+function agendaRow(it, compact) {
+  const e = it.e, v = venueOf(e.venueId), m = CAL[it.kind];
+  return '<button onclick="calOpen(\'' + e.id + '\')" class="w-full text-left flex items-start gap-3 px-3 py-2.5 rounded-md hover:bg-slate-50">' +
+    '<span class="mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ' + m.dot + '"></span>' +
+    '<span class="w-[118px] shrink-0 text-xs text-slate-500 pt-0.5">' + fmtTime12(e.startTime) + ' – ' + fmtTime12(e.endTime) + '</span>' +
+    '<span class="min-w-0 flex-1"><span class="block text-[13px] font-semibold text-slate-800 truncate">' + esc(e.title) + '</span>' +
+    '<span class="block text-[11px] text-slate-400 truncate">' + (v ? v.name : '') + ' · ' + U(e.facultyId).name + '</span></span>' +
+    (compact ? '' : '<span class="hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold border rounded-full px-2 py-0.5 shrink-0 ' + m.soft + '"><i data-lucide="' + m.icon + '" class="w-3 h-3"></i>' + m.label + '</span>') +
+    '</button>';
+}
+
+function calSchedule(items) {
+  const c = parseYmd(ui.cal.cursor);
+  const from = ymd(new Date(c.getFullYear(), c.getMonth(), 1));
+  const list = items.filter(it => it.e.date >= from);
+  if (!list.length) return calEmpty();
+  const by = groupByDate(list), todayS = ymd(new Date());
+  return '<div class="divide-y divide-slate-100">' + Object.keys(by).sort().map(ds => {
+    const d = parseYmd(ds), past = ds < todayS;
+    return '<div class="flex gap-4 px-4 py-3 ' + (past ? 'opacity-60' : '') + '">' +
+      '<div class="w-16 shrink-0 text-center pt-1"><div class="text-[22px] font-bold leading-none ' + (ds === todayS ? 'text-navy-700' : 'text-slate-700') + '">' + d.getDate() + '</div>' +
+      '<div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mt-1">' + MON_S[d.getMonth()] + ', ' + WD[(d.getDay() + 6) % 7] + '</div></div>' +
+      '<div class="flex-1 min-w-0">' + by[ds].map(it => agendaRow(it)).join('') + '</div></div>';
+  }).join('') + '</div>';
+}
+
+function calEmpty() {
+  return '<div class="py-16 text-center"><div class="w-12 h-12 mx-auto rounded-full bg-slate-100 flex items-center justify-center mb-3"><i data-lucide="calendar-x-2" class="w-5 h-5 text-slate-400"></i></div>' +
+    '<div class="text-sm font-semibold text-slate-600">Nothing scheduled</div><div class="text-xs text-slate-400 mt-1">No confirmed or awaiting-review events from this period onward.</div></div>';
+}
+
+/* ----- Mini month + side panel ----- */
+function miniMonth(allItems) {
+  const c = parseYmd(ui.cal.cursor);
+  const first = new Date(c.getFullYear(), c.getMonth(), 1), gs = startOfWeek(first);
+  const has = groupByDate(allItems), todayS = ymd(new Date()), curS = ui.cal.cursor;
+  let cells = '';
+  for (let i = 0; i < 42; i++) {
+    const d = addDays(gs, i), ds = ymd(d), inM = d.getMonth() === c.getMonth();
+    const k = has[ds] ? (has[ds].some(x => x.kind === 'pending') ? 'bg-amber-500' : 'bg-teal-600') : '';
+    cells += '<button onclick="calPick(\'' + ds + '\')" class="relative h-7 text-[11px] rounded-full ' +
+      (ds === todayS ? 'bg-navy-800 text-white font-semibold' : ds === curS ? 'bg-navy-100 text-navy-800 font-semibold' : (inM ? 'text-slate-600 hover:bg-slate-100' : 'text-slate-300 hover:bg-slate-100')) + '">' + d.getDate() +
+      (k ? '<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ' + (ds === todayS ? 'bg-white' : k) + '"></span>' : '') + '</button>';
+  }
+  return '<div><div class="flex items-center justify-between mb-2"><span class="text-[13px] font-semibold text-slate-700">' + MONTHS[c.getMonth()] + ' ' + c.getFullYear() + '</span>' +
+    '<span class="flex gap-0.5"><button onclick="calShiftMonth(-1)" class="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-500"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i></button>' +
+    '<button onclick="calShiftMonth(1)" class="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-500"><i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></button></span></div>' +
+    '<div class="grid grid-cols-7 text-center">' + WD.map(w => '<div class="text-[9px] font-bold text-slate-400 pb-1">' + w[0] + '</div>').join('') + cells + '</div></div>';
+}
+
+function calendarHtml(u) {
+  if (!ui.cal.cursor) ui.cal.cursor = ymd(new Date());
+  const all = calAll(u), items = calItems(u);
+  const nC = all.filter(i => i.kind === 'confirmed').length, nP = all.filter(i => i.kind === 'pending').length;
+  const todayS = ymd(new Date());
+  const upcoming = items.filter(it => it.e.date >= todayS).slice(0, 4);
+  const toggle = (k, label, n) =>
+    '<label class="flex items-center gap-2.5 px-2 py-1.5 rounded-md hover:bg-slate-50 cursor-pointer">' +
+    '<input type="checkbox" ' + (ui.cal.show[k] ? 'checked' : '') + ' onchange="calToggle(\'' + k + '\')" class="w-3.5 h-3.5 ' + (k === 'confirmed' ? 'accent-teal-700' : 'accent-amber-500') + '">' +
+    '<span class="text-xs text-slate-600 flex-1">' + label + '</span><span class="text-[11px] font-semibold text-slate-400">' + n + '</span></label>';
+
+  const body = ui.cal.view === 'month' ? calMonth(items) : ui.cal.view === 'week' ? calWeek(items) : calSchedule(items);
+  const seg = (v, l) => '<button onclick="calView(\'' + v + '\')" class="px-3 h-8 text-xs font-semibold ' + (ui.cal.view === v ? 'bg-navy-800 text-white' : 'text-slate-600 hover:bg-slate-50') + '">' + l + '</button>';
+
+  return (
+    '<div class="flex flex-col lg:flex-row gap-5 items-start">' +
+      '<aside class="w-full lg:w-60 shrink-0 space-y-4">' +
+        '<div class="bg-white border border-slate-200 rounded-lg shadow-card p-4">' + miniMonth(all) + '</div>' +
+        '<div class="bg-white border border-slate-200 rounded-lg shadow-card p-3">' +
+          '<div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 mb-1">My calendars</div>' +
+          toggle('confirmed', 'Confirmed events', nC) + toggle('pending', 'Awaiting my review', nP) +
+          '<div class="text-[10px] text-slate-400 leading-relaxed px-2 pt-2 mt-1 border-t border-slate-100">Shows approved events you are part of and events currently awaiting your decision. Rejected, returned and not-yet-reached events are not shown.</div>' +
+        '</div>' +
+        '<div class="bg-white border border-slate-200 rounded-lg shadow-card p-3">' +
+          '<div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 mb-1">Coming up</div>' +
+          (upcoming.length ? upcoming.map(it => { const d = parseYmd(it.e.date); return '<button onclick="calOpen(\'' + it.e.id + '\')" class="w-full text-left flex gap-2.5 px-2 py-2 rounded-md hover:bg-slate-50">' +
+            '<span class="w-1 rounded-full shrink-0 ' + CAL[it.kind].dot + '"></span><span class="min-w-0"><span class="block text-xs font-semibold text-slate-700 truncate">' + esc(it.e.title) + '</span>' +
+            '<span class="block text-[10px] text-slate-400">' + WD[(d.getDay() + 6) % 7] + ', ' + d.getDate() + ' ' + MON_S[d.getMonth()] + ' · ' + fmtTime12(it.e.startTime) + '</span></span></button>'; }).join('')
+            : '<div class="text-[11px] text-slate-400 px-2 py-2">No upcoming events.</div>') +
+        '</div>' +
+      '</aside>' +
+      '<div class="flex-1 min-w-0 w-full bg-white border border-slate-200 rounded-lg shadow-card">' +
+        '<div class="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-slate-200">' +
+          '<button onclick="calToday()" class="btn h-8 px-3 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">Today</button>' +
+          '<button onclick="calStep(-1)" class="btn w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>' +
+          '<button onclick="calStep(1)" class="btn w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-600"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>' +
+          '<h2 class="text-[17px] font-bold text-slate-800 ml-1">' + calTitle() + '</h2>' +
+          '<div class="ml-auto flex items-center gap-3">' +
+            '<span class="hidden md:flex items-center gap-3 text-[11px] text-slate-500">' +
+              '<span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-teal-700"></span>Confirmed</span>' +
+              '<span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm cal-tentative border border-dashed border-amber-500"></span>Awaiting review</span></span>' +
+            '<div class="flex border border-slate-300 rounded-md overflow-hidden divide-x divide-slate-300">' + seg('month', 'Month') + seg('week', 'Week') + seg('schedule', 'Schedule') + '</div>' +
+          '</div>' +
+        '</div>' + body +
+      '</div>' +
+    '</div>');
+}
+
+/* ----- Dashboard card ----- */
+function upcomingCalendarCard(u) {
+  const todayS = ymd(new Date());
+  const list = calAll(u).filter(it => it.e.date >= todayS).slice(0, 5);
+  return '<div class="bg-white border border-slate-200 rounded-lg shadow-card mt-6">' +
+    '<div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">' +
+      '<span class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="calendar-range" class="w-4 h-4 text-navy-600"></i>On your calendar</span>' +
+      '<button onclick="uiNav(\'calendar\')" class="text-xs font-semibold text-navy-600 hover:underline">Open calendar</button></div>' +
+    (list.length ? '<div class="p-2">' + list.map(it => { const d = parseYmd(it.e.date);
+      return '<div class="flex items-center"><span class="w-20 shrink-0 pl-3 text-[11px] font-semibold text-slate-500">' + WD[(d.getDay() + 6) % 7] + ' ' + d.getDate() + ' ' + MON_S[d.getMonth()] + '</span><div class="flex-1 min-w-0">' + agendaRow(it) + '</div></div>'; }).join('') + '</div>'
+      : '<div class="text-xs text-slate-400 text-center py-8">No upcoming confirmed or awaiting-review events.</div>') +
+    '</div>';
+}
+
+/* ----- Event popover ----- */
+function icsFor(e) {
+  const v = venueOf(e.venueId);
+  const dt = (d, t) => d.replace(/-/g, '') + 'T' + t.replace(':', '') + '00';
+  const x = s => String(s || '').replace(/\\/g, '\\\\').replace(/[,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Air University//Event Management//EN','BEGIN:VEVENT',
+    'UID:' + e.id + '@au.edu.pk','DTSTAMP:' + stamp,'DTSTART:' + dt(e.date, e.startTime),'DTEND:' + dt(e.date, e.endTime),
+    'SUMMARY:' + x(e.title),'LOCATION:' + x(v ? v.name + ', ' + v.location + ', Air University Islamabad' : ''),
+    'DESCRIPTION:' + x(e.description + '\nOrganizer: ' + U(e.facultyId).name + ' (' + e.department + ')'),
+    'END:VEVENT','END:VCALENDAR'].join('\r\n');
+}
+window.calIcs = id => {
+  const e = getEvent(id);
+  const blob = new Blob([icsFor(e)], { type:'text/calendar' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = e.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') + '.ics';
+  document.body.appendChild(a); a.click(); a.remove();
+  showToast('Calendar file downloaded — open it to add to Google/Outlook Calendar.', 'success');
+};
+
+window.calOpen = id => {
+  const e = getEvent(id), u = cur();
+  if (!e || !onCalendar(u, e)) return;
+  const kind = e.status === 'APPROVED' ? 'confirmed' : 'pending', m = CAL[kind];
+  const v = venueOf(e.venueId), d = parseYmd(e.date);
+  const fin = [...e.timeline].reverse().find(t => t.action === 'final');
+  const row = (icon, html) => '<div class="flex gap-3 py-1.5"><i data-lucide="' + icon + '" class="w-4 h-4 text-slate-400 shrink-0 mt-0.5"></i><div class="text-[13px] text-slate-700 leading-snug">' + html + '</div></div>';
+  openModal(
+    '<div class="h-2 rounded-t-xl ' + (kind === 'confirmed' ? 'bg-teal-700' : 'cal-tentative bg-amber-100') + '"></div>' +
+    '<div class="flex items-start justify-between px-5 pt-4"><span class="inline-flex items-center gap-1 text-[10px] font-bold border rounded-full px-2 py-0.5 ' + m.soft + '"><i data-lucide="' + m.icon + '" class="w-3 h-3"></i>' + m.label.toUpperCase() + '</span>' +
+    '<button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button></div>' +
+    '<div class="px-5 pb-5">' +
+      '<h3 class="text-[17px] font-bold text-slate-800 leading-snug mt-2 mb-3">' + esc(e.title) + '</h3>' +
+      row('calendar', WD[(d.getDay() + 6) % 7] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + '<div class="text-xs text-slate-500">' + fmtTime12(e.startTime) + ' – ' + fmtTime12(e.endTime) + '</div>') +
+      row('map-pin', (v ? v.name + '<div class="text-xs text-slate-500">' + v.location + ' · capacity ' + v.capacity + '</div>' : '—')) +
+      row('user', U(e.facultyId).name + '<div class="text-xs text-slate-500">' + e.department + ' · ' + e.category + '</div>') +
+      row('users', e.participants + ' expected participants · ' + esc(e.audience)) +
+      (kind === 'confirmed'
+        ? row('badge-check', '<span class="text-teal-800 font-semibold">Officially approved</span>' + (fin ? '<div class="text-xs text-slate-500">Final approval by ' + U(fin.actorId).name + ' on ' + fmtFull(fin.ts) + '</div>' : ''))
+        : row('clock', '<span class="text-amber-800 font-semibold">Pending your ' + (u.role === 'hod' ? 'departmental review' : 'approval') + '</span><div class="text-xs text-slate-500">Not yet confirmed — appears here because it is currently with you.</div>')) +
+      '<div class="flex flex-wrap justify-end gap-2 pt-4 mt-2 border-t border-slate-100">' +
+        (kind === 'confirmed' ? '<button onclick="calIcs(\'' + e.id + '\')" class="btn h-9 px-3 rounded-md border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1.5"><i data-lucide="download" class="w-3.5 h-3.5"></i>Add to my calendar (.ics)</button>' : '') +
+        '<button onclick="uiOpenEvent(\'' + e.id + '\')" class="btn h-9 px-4 rounded-md bg-navy-800 hover:bg-navy-700 text-white text-xs font-semibold inline-flex items-center gap-1.5">' +
+        (kind === 'pending' ? '<i data-lucide="gavel" class="w-3.5 h-3.5"></i>Review now' : '<i data-lucide="external-link" class="w-3.5 h-3.5"></i>Open event details') + '</button>' +
+      '</div>' +
+    '</div>', 'max-w-md');
+};
+
+/* ----- Calendar handlers ----- */
+window.calView = v => { ui.cal.view = v; render(); };
+window.calToday = () => { ui.cal.cursor = ymd(new Date()); render(); };
+window.calPick = ds => { ui.cal.cursor = ds; render(); };
+window.calGoDay = ds => { ui.cal.cursor = ds; ui.cal.view = 'week'; render(); };
+window.calToggle = k => { ui.cal.show[k] = !ui.cal.show[k]; render(); };
+window.calShiftMonth = n => { const c = parseYmd(ui.cal.cursor); ui.cal.cursor = ymd(new Date(c.getFullYear(), c.getMonth() + n, 1)); render(); };
+window.calStep = n => { if (ui.cal.view === 'week') { ui.cal.cursor = ymd(addDays(parseYmd(ui.cal.cursor), 7 * n)); render(); } else calShiftMonth(n); };
+
+/* ---------------- 14. INIT ---------------- */
+
+function init() {
+  state = loadState();
+  if (!state || !Array.isArray(state.events) || !state.events.length) {
+    seedState();
+    saveState();
+  }
+  render();
+}
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
